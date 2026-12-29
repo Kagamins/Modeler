@@ -5,8 +5,11 @@
 <title>Modler prototype</title>
 <meta name="description" content="Modler is a touch-first 3D modeler for tablets, in the spirit of Blender. Early prototype.">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#151618">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600&display=swap">
+<link rel="stylesheet" href="fonts/barlow.css">
 <style>
 :root{color-scheme:dark;--panel:#1b1c1ff2;--line:#ffffff1c;--ink:#eeece7;--dim:#a5a49f;--key:#2b2d31;--sel:#ff8f33;--pull:#ffd447;
  --t:env(safe-area-inset-top,0px);--b:env(safe-area-inset-bottom,0px);--l:env(safe-area-inset-left,0px);--r:env(safe-area-inset-right,0px)}
@@ -202,6 +205,7 @@ input[type=text],input[type=search]{width:100%;height:44px;border-radius:10px;bo
 <input type="file" id="open" multiple hidden>
 <script type="importmap">{"imports":{"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.min.js":"./vendor/three.module.min.js"}}</script>
 <script src="web.js"></script>
+<script src="pwa.js"></script>
 <script type="module" src="app.js"></script>
 </body>
 </html>

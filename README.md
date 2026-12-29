@@ -1,10 +1,19 @@
 # Modler prototype
 
-A touch-first 3D modeler for tablets, in the spirit of Blender. It runs in the web browser with nothing to install.
+A touch-first 3D modeler for tablets, in the spirit of Blender. It runs in the web browser, and can be installed as an app that works without a connection.
 
 **Try it:** https://kagamins.github.io/Modeler/
 
 This is an early prototype. Your work is kept in your own browser on that device, so use **Menu > Save project file** for anything you want to keep.
+
+## Install it and use it offline
+
+Open the link once while online. After that, everything works with no internet connection, including opening and exporting files.
+
+- **Android, Windows, Chromebook (Chrome or Edge):** tap **Install app** on the first screen (later under Menu > Gestures), or use the browser menu.
+- **iPad and iPhone (Safari):** Share > **Add to Home Screen**, then open it from there once while online.
+
+When you are online and a new version is out, the app offers to update.
 
 ## Controls
 
@@ -32,4 +41,4 @@ There is no build step. Serve this folder and open the address it prints:
 python3 -m http.server
 ```
 
-Third-party code: [three.js](https://threejs.org) (MIT, `vendor/`) and [fzstd](https://github.com/101arrowz/fzstd) (MIT, `fzstd.js`).
+Third-party: the [Barlow](https://github.com/jpt/barlow) font (OFL, `fonts/`), [three.js](https://threejs.org) (MIT, `vendor/`) and [fzstd](https://github.com/101arrowz/fzstd) (MIT, `fzstd.js`).
