@@ -1,0 +1,37 @@
+// The Material part of the Surface tab: slots, shader, settings, patterns and presets.
+import { MAT, PRESETS } from './look.js';
+import { SHADERS, PATTERNS, PAT, patternAt } from './shaders.js';
+import * as K from './mesh.js';
+
+export function makeMatTab(c) {
+  const at = new Map(), idx = o => Math.min(at.get(o.id) || 0, o.slots?.length || 0), get = (o, i = idx(o)) => i ? o.slots[i - 1] : o, patch = (o, p, i = idx(o)) => i ? { slots: o.slots.map((q, j) => j === i - 1 ? { ...q, ...p } : q) } : p;
+  const now = () => c.active(), set = p => { c.settle(); const o = now(); c.commit(c.withObj(c.doc, o.id, patch(o, p))); }, put = p => { const o = now(); c.quiet(c.auto(c.last, c.withObj(c.doc, o.id, patch(o, p)))); }, mat = () => ({ ...MAT, ...get(now()).mat }), setM = p => set({ mat: { ...get(now()).mat, ...p } });
+  const again = () => c.sync(), picked = () => { const o = now(); return c.mode === 'edit' && o ? K.selFaces(o.mesh, c.doc.sel) : new Set(); };
+  function assign(i) { const o = now(), fs = picked(); if (!fs.size) return c.toast('Select some faces first'); c.settle(); const f = o.mesh.f.map((p, j) => { if (!fs.has(j) || (p.mt || 0) === i) return p; const q = K.like(p.slice(), p); if (i) q.mt = i; else delete q.mt; return q; }); c.commit(c.withObj(c.doc, o.id, { mesh: { ...o.mesh, f } }), `${fs.size} face${fs.size > 1 ? 's' : ''} use this material`); }
+  function add() { const o = now(), n = (o.slots?.length || 0) + 1; if (n > 60) return c.toast('That is the most materials one object can have'); const hue = ['#d9794f', '#5e97b8', '#7fa86a', '#d8b04a', '#8b78b8', '#c56b86', '#c9c6c0', '#55575c'][(n - 1) % 8], fs = picked(); at.set(o.id, n); c.settle(); c.commit(c.withObj(c.doc, o.id, { slots: [...o.slots || [], { name: 'Material ' + (n + 1), color: hue }] }), fs.size ? undefined : 'Material added. In Edit mode, select faces and assign it'); if (fs.size) assign(n); }
+  function drop() { const o = now(), i = idx(o); if (!i) return; at.set(o.id, i - 1); c.settle(); const f = o.mesh.f.some(p => (p.mt || 0) >= i) ? o.mesh.f.map(p => { const k = p.mt || 0; if (k < i) return p; const q = K.like(p.slice(), p); delete q.mt; if (k > i) q.mt = k - 1; return q; }) : o.mesh.f; const slots = o.slots.filter((_, j) => j !== i - 1); c.commit(c.withObj(c.doc, o.id, { slots: slots.length ? slots : undefined, mesh: f === o.mesh.f ? o.mesh : { ...o.mesh, f } }), 'Material removed'); }
+  const own = (value, label, fn) => { const l = c.el('label', 'own flat'), i = c.el('input'); i.type = 'color'; i.value = value; i.setAttribute('aria-label', label); l.style.background = value; i.addEventListener('input', () => { l.style.background = i.value; }); i.addEventListener('change', () => fn(i.value)); l.append(i); return l; };
+  return {
+    slot: idx, get, set, look(i) { at.set(now().id, i); again(); },
+    sig: o => { const q = { ...MAT, ...get(o).mat }; return [idx(o), o.slots?.length || 0, get(o).color, q.shader, q.pat?.k, q.pat?.c, q.sheen > 0, q.rim > 0, q.sheenc, q.rimc, q.glass > 0, q.coat > 0, c.mode === 'edit' ? [...picked()].length : 0].join(); },
+    slots(s) { // the list of materials on this object
+      const o = now(), i = idx(o), box = c.el('div', 'slots'); for (let k = 0; k <= (o.slots?.length || 0); k++) { const q = get(o, k), b = c.btn(k === i ? 'on' : '', '', () => { at.set(o.id, k); again(); }), d = c.el('i'); d.style.background = q.color; b.append(d, k ? q.name : 'Base'); box.append(b); } box.append(c.btn('', '+', add, 'Add a material')); s.append(box);
+      const row = c.el('div', 'row'); if (c.mode === 'edit' && o.slots) { row.append(c.btn('wide', 'Assign to faces', () => assign(idx(now()))), c.btn('wide', 'Select its faces', () => { const o = now(), set = new Set(); o.mesh.f.forEach((p, j) => { if ((p.mt || 0) === idx(o)) set.add(j); }); c.settle(); c.commit({ ...c.doc, sel: { mode: 'f', set } }); })); } if (i) row.append(c.btn('wide', 'Remove', drop)); if (row.childNodes.length) s.append(row);
+    },
+    draw(s, h) {
+      const o = now(), q = mat(), pair = (...l) => { const r = c.el('div', 'row'); r.append(...l.filter(Boolean)); s.append(r); }, lab = (t, ...k) => { const l = c.el('label'); l.textContent = t; pair(l, ...k); }, chips = (opts, val, fn) => { const d = c.el('div', 'chips'); for (const [v, n] of opts) d.append(c.btn(v === val ? 'on' : '', n, () => fn(v))); return d; };
+      const N = (n, k, max = 1, x = {}) => c.numField(c.F('', n, x.step || (max > 1 ? .02 : .005), { min: x.min ?? 0, max, int: x.int }), () => mat()[k], v => put({ mat: { ...get(now()).mat, [k]: v } }), c.beginScrub), show = () => { if (!c.look) c.setLook(true); };
+      s.append(c.btn('wide', 'Presets', e => c.openMenu(Object.entries(PRESETS).map(([n, p]) => ['render', n, () => { const { color, ...m } = p; set({ mat: { ...MAT, ...m }, ...(color ? { color } : {}) }); show(); }]), e.currentTarget)));
+      pair(chips(Object.entries(SHADERS), q.shader, v => { setM({ shader: v }); show(); }));
+      if (q.shader === 'pbr') { pair(N('Metallic', 'metal'), N('Roughness', 'rough')); pair(N('Specular', 'spec'), N('Coat', 'coat')); pair(N('Glass', 'glass'), q.glass > 0 ? N('IOR', 'ior', 2.4, { min: 1, step: .005 }) : N('Sheen', 'sheen')); pair(N('Pearl film', 'film'), q.coat > 0 && N('Coat rough', 'coatr')); if (q.sheen > 0) lab('Sheen colour', own(q.sheenc, 'Sheen colour', v => setM({ sheenc: v }))); }
+      if (q.shader === 'toon') pair(N('Steps', 'steps', 8, { min: 2, int: true, step: .04 }), N('Highlight', 'rough', 1)); if (q.shader === 'toon') s.lastChild.lastChild.title = 'Lower is a larger highlight';
+      if (q.shader !== 'flat') { pair(N('Rim light', 'rim', 4), N('Glow', 'glow', 50)); if (q.rim > 0) lab('Rim colour', own(q.rimc, 'Rim colour', v => setM({ rimc: v }))); } pair(N('Opacity', 'alpha'));
+      h('Pattern'); const p = { ...PAT, ...q.pat }, on = p.k !== 'none', PN = (n, k, x) => c.numField(c.F('', n, x.step, x), () => ({ ...PAT, ...mat().pat })[k], v => put({ mat: { ...get(now()).mat, pat: { ...PAT, ...mat().pat, [k]: v } } }), c.beginScrub);
+      const b = c.btn('wide', PATTERNS[p.k], () => c.openMenu(Object.entries(PATTERNS).map(([k, n]) => ['texture', n, () => setM({ pat: k === 'none' ? null : { ...PAT, ...mat().pat, k } })]), b)); s.append(b);
+      if (on) { lab('Second colour', own(p.c, 'Second pattern colour', v => setM({ pat: { ...p, c: v } }))); pair(PN('Scale', 's', { step: .02, min: .05, max: 60 }), PN('Detail', 'd', { step: .04, min: 1, max: 8, int: true })); pair(PN('Distort', 'w', { step: .01, min: 0, max: 5 }), PN('Contrast', 'x', { step: .005, min: 0, max: 1 })); if (q.shader === 'pbr') pair(PN('Bump', 'b', { step: .01, min: -3, max: 3 }), PN('Roughness', 'r', { step: .005, min: -1, max: 1 })); if (!idx(o)) s.append(c.btn('wide', 'Bake into the texture', () => { c.toast('Baking'); setTimeout(() => { const o = now(), x = c.bakePattern(o); if (x) { c.settle(); c.commit(c.withObj(c.doc, o.id, x), 'Baked. You can paint on it now'); } }, 30); })); }
+    }
+  };
+}
+// Colour of a patterned material at a point, both in the same colours a texture holds.
+const li = x => x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4, un = x => x <= .0031308 ? x * 12.92 : 1.055 * x ** (1 / 2.4) - .055, hex = h => [1, 3, 5].map(i => li(parseInt(h.slice(i, i + 2), 16) / 255));
+export function patternInk(pat) { const b = hex(pat.c || PAT.c); return (p, n, rgb) => { const f = patternAt(pat, p, n); return rgb.map((x, i) => Math.round(un(li(x / 255) * (1 - f) + b[i] * f) * 255)); }; }

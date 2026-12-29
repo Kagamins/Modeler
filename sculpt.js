@@ -14,6 +14,9 @@ export class Session {
     this.vv = edgeMap(mesh).near;
     this.mark = new Uint32Array(n); this.tick = 0; this.moved = new Uint8Array(n); this.blocks = new Blocks(this.P, this.I); this.lo = 0; this.hi = 0; this.load(mesh);
   }
+  // Mirror planes, as bits: points on one stay on it and the rest cannot cross it.
+  clipTo(bits) { if (this.clip === bits && this.sideOf === this.mesh) return; this.clip = bits; this.sideOf = this.mesh; if (!bits) return; this.side = new Int8Array(this.n * 3); for (let k = 0; k < this.n * 3; k++) this.side[k] = Math.abs(this.P[k]) < 1e-3 ? 0 : Math.sign(this.P[k]); }
+  stop(i) { const { P, side, clip } = this; for (let a = 0; a < 3; a++) if (clip & (1 << a) && P[i * 3 + a] * side[i * 3 + a] <= 0) P[i * 3 + a] = 0; }
   load(mesh) { this.mesh = mesh; for (let i = 0, k = 0; i < this.n; i++) { const p = mesh.v[i]; this.P[k++] = p[0]; this.P[k++] = p[1]; this.P[k++] = p[2]; } this.moved.fill(0); for (let i = 0; i < this.n; i++) this.normal(i); for (let b = 0; b < this.blocks.n; b++) this.blocks.fit(b); this.lo = 0; this.hi = this.n; }
   normal(i) {
     const { P, I, vt } = this; let x = 0, y = 0, z = 0;
@@ -26,7 +29,7 @@ export class Session {
     const { P, I, mark, blocks } = this, t0 = ++this.tick, ids = [], w = [], r2 = r * r;
     blocks.ball(c, r, b => { for (let q = blocks.at[b]; q < blocks.at[b + 1]; q++) for (let j = 0; j < 3; j++) { const i = I[blocks.order[q] * 3 + j]; if (mark[i] === t0) continue; mark[i] = t0; const k = i * 3, x = P[k] - c[0], y = P[k + 1] - c[1], z = P[k + 2] - c[2], d = x * x + y * y + z * z; if (d < r2) { const f = 1 - d / r2; ids.push(i); w.push(f * f); } } }); return { ids, w };
   }
-  shift(i, x, y, z) { const k = i * 3; this.P[k] += x; this.P[k + 1] += y; this.P[k + 2] += z; this.moved[i] = 1; }
+  shift(i, x, y, z) { const k = i * 3; this.P[k] += x; this.P[k + 1] += y; this.P[k + 2] += z; if (this.clip) this.stop(i); this.moved[i] = 1; }
   relight(ids) {
     const { vt, I, mark, blocks } = this, t0 = ++this.tick, fit = new Set(); for (const i of ids) for (let k = vt.at[i]; k < vt.at[i + 1]; k++) { const t = vt.to[k]; fit.add(blocks.of[t]); for (let j = 0; j < 3; j++) { const a = I[t * 3 + j]; if (mark[a] !== t0) { mark[a] = t0; this.normal(a); if (a < this.lo) this.lo = a; if (a >= this.hi) this.hi = a + 1; } } } for (const b of fit) blocks.fit(b);
   }
@@ -47,7 +50,7 @@ export class Session {
   }
   hold(c, r) { const h = this.under(c, r); h.from = h.ids.map(i => [this.P[i * 3], this.P[i * 3 + 1], this.P[i * 3 + 2]]); return h; }
   // Grab: every held set moves from where it started, so nothing drifts. Overlapping sets add up.
-  pull(holds, moves) { const at = new Map(); holds.forEach((h, n) => h.ids.forEach((i, j) => { let a = at.get(i); if (!a) at.set(i, a = h.from[j].slice()); for (let k = 0; k < 3; k++) a[k] += moves[n][k] * h.w[j]; })); for (const [i, p] of at) { this.P.set(p, i * 3); this.moved[i] = 1; } this.relight(at.keys()); }
+  pull(holds, moves) { const at = new Map(); holds.forEach((h, n) => h.ids.forEach((i, j) => { let a = at.get(i); if (!a) at.set(i, a = h.from[j].slice()); for (let k = 0; k < 3; k++) a[k] += moves[n][k] * h.w[j]; })); for (const [i, p] of at) { this.P.set(p, i * 3); if (this.clip) this.stop(i); this.moved[i] = 1; } this.relight(at.keys()); }
   finish() { const { P, moved } = this, v = this.mesh.v.map((p, i) => moved[i] ? [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]] : p); this.moved.fill(0); return this.mesh = { ...this.mesh, v }; }
 }
 // The brush and its reflections: a list of sign triples for the symmetry axes that are on.

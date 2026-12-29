@@ -23,7 +23,7 @@ function patch(m) {
 // Give a rebuilt mesh the face list of the previous one when nothing but positions changed.
 export function adopt(prev, next) {
   if (prev.f === next.f || prev.f.length !== next.f.length || prev.v.length !== next.v.length || prev.e.length !== next.e.length) return next; const same = (a, b) => { if (a === b) return true; if (a.length !== b.length) return false; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true; };
-  const list = (a, b) => a === b || (!!a && !!b && same(a, b)); for (let i = 0; i < next.f.length; i++) { const p = prev.f[i], q = next.f[i]; if (!same(p, q) || !list(p.uv, q.uv) || !list(p.sm, q.sm)) return next; } for (let i = 0; i < next.e.length; i++) if (!same(prev.e[i], next.e[i])) return next; return { ...next, f: prev.f, e: prev.e };
+  const list = (a, b) => a === b || (!!a && !!b && same(a, b)); for (let i = 0; i < next.f.length; i++) { const p = prev.f[i], q = next.f[i]; if (!same(p, q) || !list(p.uv, q.uv) || !list(p.sm, q.sm) || p.mt !== q.mt) return next; } for (let i = 0; i < next.e.length; i++) if (!same(prev.e[i], next.e[i])) return next; return { ...next, f: prev.f, e: prev.e };
 }
 // The triangles that use each vertex.
 export function around(I, n) { const at = new Uint32Array(n + 1); for (let i = 0; i < I.length; i++) at[I[i] + 1]++; for (let i = 0; i < n; i++) at[i + 1] += at[i]; const fill = at.slice(0, n), to = new Uint32Array(I.length); for (let i = 0; i < I.length; i++) to[fill[I[i]]++] = i / 3 | 0; return { at, to }; }
@@ -58,6 +58,11 @@ export class Blocks {
   }
   // Calls back with every block that a sphere touches.
   ball(c, r, cb) { const { box, n } = this; for (let b = 0, k = 0; b < n; b++, k += 6) { let d = 0; for (let j = 0; j < 3; j++) { const x = c[j] < box[k + j] ? box[k + j] - c[j] : c[j] > box[k + 3 + j] ? c[j] - box[k + 3 + j] : 0; d += x * x; } if (d <= r * r) cb(b); } }
+}
+// Triangles sorted by material slot: [index, [[start, count, slot]...]], or null when there is one.
+export function bySlot(m, F, I) {
+  if (!m.f.some(f => f.mt)) return null; const n = new Map(); for (let t = 0; t < F.length; t++) { const k = m.f[F[t]].mt || 0; n.set(k, (n.get(k) || 0) + 1); } const ks = [...n.keys()].sort((a, b) => a - b), at = new Map(), groups = []; let s = 0; for (const k of ks) { at.set(k, s); groups.push([s * 3, n.get(k) * 3, k]); s += n.get(k); }
+  const o = new Uint32Array(I.length); for (let t = 0; t < F.length; t++) { const k = m.f[F[t]].mt || 0, d = at.get(k); at.set(k, d + 1); o[d * 3] = I[t * 3]; o[d * 3 + 1] = I[t * 3 + 1]; o[d * 3 + 2] = I[t * 3 + 2]; } return [o, groups];
 }
 export const blocksOf = m => { const t = flatOf(m); return t.blocks ||= new Blocks(t.P, t.I); };
 

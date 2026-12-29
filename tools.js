@@ -49,7 +49,7 @@ export function slideRails(m, edges) {
 }
 export function slide(m, rails, t, even, clip) {
   const v = m.v.slice(), s = t < 0 ? 1 : 0, u = Math.abs(t); let short = Infinity; if (even) for (const r of rails.values()) if (r[s]) short = Math.min(short, len(r[s]));
-  for (const [i, r] of rails) { const d = r[s]; if (!d) continue; const q = mad(m.v[i], d, even ? u * short / (len(d) || 1) : u); if (clip) for (let a = 0; a < 3; a++) if (clip & (1 << a) && Math.abs(m.v[i][a]) < 1e-4) q[a] = 0; v[i] = q; }
+  for (const [i, r] of rails) { const d = r[s]; if (!d) continue; const q = mad(m.v[i], d, even ? u * short / (len(d) || 1) : u); if (clip) for (let a = 0; a < 3; a++) if (clip & (1 << a) && (Math.abs(m.v[i][a]) < 1e-3 || q[a] * m.v[i][a] <= 0)) q[a] = 0; v[i] = q; }
   return { ...m, v };
 }
 

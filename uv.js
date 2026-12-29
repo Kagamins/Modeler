@@ -8,7 +8,7 @@ const { sub, dot, cross, len, norm, add, mul, everts, ekey, edgeMap } = K;
 
 const known = new WeakMap();
 export function hasUV(m) { let h = known.get(m.f); if (h === undefined) known.set(m.f, h = m.f.some(f => f.uv)); return h; }
-const keep = (p, uv, sm = p.sm) => { const q = p.slice(); if (uv) q.uv = uv; if (sm && sm.some(Boolean)) q.sm = sm; return q; };
+const keep = (p, uv, sm = p.sm) => { const q = p.slice(); if (uv) q.uv = uv; if (sm && sm.some(Boolean)) q.sm = sm; if (p.mt) q.mt = p.mt; return q; };
 export const setUV = (m, map) => ({ ...m, f: m.f.map((p, i) => map.has(i) ? keep(p, map.get(i)) : p) });
 export const dropUV = m => ({ ...m, f: m.f.map(p => p.uv ? keep(p, null) : p) });
 
@@ -126,8 +126,9 @@ export function islandSeams(m) { const s = new Set(); for (const [k, fs] of edge
 /* ---------- keeping them ---------- */
 // Tools that build faces of their own leave them without coordinates. Those faces take
 // over what lay under them in `src`, and new walls get a flat projection of matching size.
+const under = (B, dst, p) => { const c = K.faceCenter(dst, p), n = K.faceNormal(dst, p); let size = 0, hit = null; for (const i of p) size = Math.max(size, len(sub(dst.v[i], c))); let d = size * .6 + 1e-5; for (const s of [1, -1]) { const h = B.ray(K.mad(c, n, -s * d * 1e-3), mul(n, s), d); if (h) { d = h.t; hit = h.tri; } } return hit; };
 export function inherit(src, dst) {
-  if (src === dst || src.f === dst.f || !hasUV(src)) return dst; const todo = dst.f.filter(p => !p.uv); if (!todo.length) return dst; const old = new Set(src.f), F = flatOf(src), B = blocksOf(src); let ua = 0, wa = 0, seen = 0;
+  if (src === dst || src.f === dst.f) return dst; if (src.f.some(p => p.mt)) { const old = new Set(src.f), l = dst.f.filter(p => p.mt === undefined && !old.has(p)); if (l.length && l.length < 6e4) { const F = flatOf(src), B = blocksOf(src); for (const p of l) { const h = under(B, dst, p); if (h !== null) { const k = src.f[F.F[h]].mt; if (k) p.mt = k; } } } } if (!hasUV(src)) return dst; const todo = dst.f.filter(p => !p.uv); if (!todo.length) return dst; const old = new Set(src.f), F = flatOf(src), B = blocksOf(src); let ua = 0, wa = 0, seen = 0;
   for (const p of src.f) if (p.uv) { let s = 0; for (let i = 0, n = p.length; i < n; i++) { const j = (i + 1) % n; s += p.uv[i * 2] * p.uv[j * 2 + 1] - p.uv[j * 2] * p.uv[i * 2 + 1]; } ua += Math.abs(s) / 2; wa += areaOf(src, p); if (++seen > 5000) break; } const scale = wa > 0 ? Math.sqrt(ua / wa) : .1;
   for (const p of todo) {
     if (old.has(p)) continue; const c = K.faceCenter(dst, p), n = K.faceNormal(dst, p); let size = 0; for (const i of p) size = Math.max(size, len(sub(dst.v[i], c))); let hit = null, d = size * .6 + 1e-5; for (const s of [1, -1]) { const h = B.ray(K.mad(c, n, -s * d * 1e-3), mul(n, s), d); if (h) { d = h.t; hit = h.tri; } }

@@ -63,13 +63,14 @@ const edgeCache = new WeakMap(); // keyed on the face list, which survives movin
 export function edgeMap(m) { let c = edgeCache.get(m.f); if (!c || c.e !== m.e || c.map.nv !== m.v.length) edgeCache.set(m.f, c = { e: m.e, map: new Edges(m) }); return c.map; }
 
 /* ---------- texture coordinates ---------- */
-// A face array can carry `uv` and `sm` (see uv.js). These hand them on to a new face.
-export const like = (q, p) => { if (p.uv) q.uv = p.uv; if (p.sm) q.sm = p.sm; return q; };
-const turned = (q, p) => { const n = p.length; if (p.uv) { const u = q.uv = []; for (let i = n - 1; i >= 0; i--) u.push(p.uv[i * 2], p.uv[i * 2 + 1]); } if (p.sm) { const o = q.sm = []; for (let i = 0; i < n; i++) o.push(p.sm[(2 * n - 2 - i) % n]); } return q; };
+// A face array can carry `uv` and `sm` (see uv.js) and `mt`, its material slot. These hand them on to a new face.
+export const like = (q, p) => { if (p.uv) q.uv = p.uv; if (p.sm) q.sm = p.sm; if (p.mt) q.mt = p.mt; return q; };
+const turned = (q, p) => { const n = p.length; if (p.mt) q.mt = p.mt; if (p.uv) { const u = q.uv = []; for (let i = n - 1; i >= 0; i--) u.push(p.uv[i * 2], p.uv[i * 2 + 1]); } if (p.sm) { const o = q.sm = []; for (let i = 0; i < n; i++) o.push(p.sm[(2 * n - 2 - i) % n]); } return q; };
+const tinted = (q, p) => { if (p.mt) q.mt = p.mt; return q; };
 export const flipped = p => turned(p.slice().reverse(), p);
 // q lies inside p. Its corners are corners of p or sit at a known mix of them: at(id) -> [[corner id, weight]...].
 export function within(q, p, at) {
-  if (!p.uv && !p.sm) return q; const w = i => p.includes(i) ? [[i, 1]] : at?.(i); if (p.uv) { const u = []; for (const i of q) { let x = 0, y = 0; const l = w(i); if (!l) return q; for (const [c, k] of l) { const j = p.indexOf(c) * 2; if (j < 0) return q; x += p.uv[j] * k; y += p.uv[j + 1] * k; } u.push(x, y); } q.uv = u; }
+  if (p.mt) q.mt = p.mt; if (!p.uv && !p.sm) return q; const w = i => p.includes(i) ? [[i, 1]] : at?.(i); if (p.uv) { const u = []; for (const i of q) { let x = 0, y = 0; const l = w(i); if (!l) return q; for (const [c, k] of l) { const j = p.indexOf(c) * 2; if (j < 0) return q; x += p.uv[j] * k; y += p.uv[j + 1] * k; } u.push(x, y); } q.uv = u; }
   if (p.sm) { const n = p.length, on = i => { const l = w(i)?.map(c => p.indexOf(c[0])); return !l ? [] : l.length === 1 ? [l[0], (l[0] + n - 1) % n] : l.length === 2 ? [(l[0] + 1) % n === l[1] ? l[0] : l[1]] : []; }; q.sm = q.map((a, i) => { const x = on(a), y = on(q[(i + 1) % q.length]); return +x.some(e => y.includes(e) && p.sm[e]); }); } return q;
 }
 
@@ -199,8 +200,8 @@ export function primitive(kind, o = {}) {
 
 /* ---------- transform ---------- */
 // `clip` is a set of mirror planes as bits (1 = X, 2 = Y, 4 = Z). A vertex that
-// starts on one of those planes stays on it.
-const hold = (p, from, clip) => { if (clip) for (let i = 0; i < 3; i++) if (clip & (1 << i) && Math.abs(from[i]) < 1e-4) p[i] = 0; return p; };
+// starts on one of those planes stays on it, and one that would cross stops there.
+const ON = 1e-3, hold = (p, from, clip) => { if (clip) for (let i = 0; i < 3; i++) if (clip & (1 << i) && (Math.abs(from[i]) < ON || p[i] * from[i] <= 0)) p[i] = 0; return p; };
 // fn maps a point to its new place; `weights` (vertex -> 0..1) blends it in.
 export function transformVerts(m, weights, fn, clip) {
   const v = m.v.slice();
@@ -239,14 +240,14 @@ function splitRegion(m, faces, mirror) {
   if (sheet) for (const fi of faces) m.f[fi].forEach(dupe);
   const at = i => to.has(i) ? to.get(i) : i;
   const f = m.f.map((p, fi) => faces.has(fi) ? like(p.map(at), p) : p);
-  const seam = ([a, b]) => mirror && [0, 1, 2].some(i => mirror & (1 << i) && Math.abs(m.v[a][i]) < 1e-4 && Math.abs(m.v[b][i]) < 1e-4);
-  for (const x of border) if (!seam(x)) f.push([x[0], x[1], at(x[1]), at(x[0])]);
+  const seam = ([a, b]) => mirror && [0, 1, 2].some(i => mirror & (1 << i) && Math.abs(m.v[a][i]) < ON && Math.abs(m.v[b][i]) < ON);
+  for (const x of border) if (!seam(x)) f.push(tinted([x[0], x[1], at(x[1]), at(x[0])], m.f[x[2]]));
   return { v, f, e: m.e, to, at, border: border.filter(x => !seam(x)), sheet };
 }
 // Every face lifts off on its own; `place` gives its new corners.
 function apart(m, faces, mirror, place) {
-  const v = m.v.slice(), f = m.f.slice(), em = edgeMap(m); const seam = (a, b) => mirror && [0, 1, 2].some(i => mirror & (1 << i) && Math.abs(m.v[a][i]) < 1e-4 && Math.abs(m.v[b][i]) < 1e-4);
-  for (const fi of faces) { const p = m.f[fi], P = place(p.map(i => m.v[i]), faceNormal(m, p)), q = p.map((i, k) => v.push(hold(P[k], m.v[i], mirror)) - 1), lone = p.every((a, i) => em.get(ekey(a, p[(i + 1) % p.length])).length === 1); f[fi] = like(q, p); p.forEach((a, i) => { const j = (i + 1) % p.length; if (!seam(a, p[j])) f.push([a, p[j], q[j], q[i]]); }); if (lone) f.push(flipped(p)); }
+  const v = m.v.slice(), f = m.f.slice(), em = edgeMap(m); const seam = (a, b) => mirror && [0, 1, 2].some(i => mirror & (1 << i) && Math.abs(m.v[a][i]) < ON && Math.abs(m.v[b][i]) < ON);
+  for (const fi of faces) { const p = m.f[fi], P = place(p.map(i => m.v[i]), faceNormal(m, p)), q = p.map((i, k) => v.push(hold(P[k], m.v[i], mirror)) - 1), lone = p.every((a, i) => em.get(ekey(a, p[(i + 1) % p.length])).length === 1); f[fi] = like(q, p); p.forEach((a, i) => { const j = (i + 1) % p.length; if (!seam(a, p[j])) f.push(tinted([a, p[j], q[j], q[i]], p)); }); if (lone) f.push(flipped(p)); }
   return { mesh: compact({ v, f, e: m.e }).mesh, sel: { mode: 'f', set: new Set(faces) } };
 }
 export function extrudeFaces(m, faces, amount, { individual = false, dir = null, mirror = false } = {}) {
@@ -263,18 +264,18 @@ export function extrudeFaces(m, faces, amount, { individual = false, dir = null,
 }
 // Does some face walk from a to b?
 const runsOf = m => { const em = edgeMap(m); return (a, b) => (em.get(ekey(a, b)) || []).some(fi => { const p = m.f[fi], i = p.indexOf(a); return p[(i + 1) % p.length] === b; }); };
-export function extrudeEdges(m, edges, offset) {
+export function extrudeEdges(m, edges, offset, clip) {
   const v = m.v.slice(), to = new Map(), f = m.f.slice(), set = new Set(), runs = runsOf(m);
-  const at = i => { if (!to.has(i)) { to.set(i, v.length); v.push(add(m.v[i], offset)); } return to.get(i); };
+  const at = i => { if (!to.has(i)) { to.set(i, v.length); v.push(hold(add(m.v[i], offset), m.v[i], clip)); } return to.get(i); };
   for (const k of edges) {
     let [a, b] = everts(k); if (runs(a, b)) [a, b] = [b, a];
     f.push([a, b, at(b), at(a)]); set.add(ekey(at(a), at(b)));
   }
   return { mesh: { v, f, e: m.e.filter(([a, b]) => !edges.has(ekey(a, b))) }, sel: { mode: 'e', set } };
 }
-export function extrudeVerts(m, verts, offset) {
+export function extrudeVerts(m, verts, offset, clip) {
   const v = m.v.slice(), e = m.e.slice(), set = new Set();
-  for (const i of verts) { const n = v.push(add(m.v[i], offset)) - 1; e.push([i, n]); set.add(n); }
+  for (const i of verts) { const n = v.push(hold(add(m.v[i], offset), m.v[i], clip)) - 1; e.push([i, n]); set.add(n); }
   return { mesh: { v, f: m.f, e }, sel: { mode: 'v', set } };
 }
 export function insetFaces(m, faces, width, { individual = false, depth = 0, mirror = false } = {}) {
@@ -515,12 +516,12 @@ export function trisToQuads(m, maxAngle = 40) {
   const N = m.f.map(f => faceNormal(m, f)), lim = Math.cos(maxAngle * Math.PI / 180), cand = [];
   for (const [k, fs] of edgeMap(m)) {
     if (fs.length !== 2 || m.f[fs[0]].length !== 3 || m.f[fs[1]].length !== 3) continue; const n = dot(N[fs[0]], N[fs[1]]); if (n < lim) continue;
-    const [a, b] = everts(k), p = m.f[fs[0]], x = p.indexOf(a), fwd = p[(x + 1) % 3] === b, c = p.find(i => i !== a && i !== b), d = m.f[fs[1]].find(i => i !== a && i !== b); if (c === d) continue; if (p.uv) { const g = m.f[fs[1]]; if (!g.uv || [a, b].some(i => { const x = p.indexOf(i) * 2, y = g.indexOf(i) * 2; return Math.abs(p.uv[x] - g.uv[y]) + Math.abs(p.uv[x + 1] - g.uv[y + 1]) > 1e-5; })) continue; }
+    const [a, b] = everts(k), p = m.f[fs[0]], x = p.indexOf(a), fwd = p[(x + 1) % 3] === b, c = p.find(i => i !== a && i !== b), d = m.f[fs[1]].find(i => i !== a && i !== b); if (c === d || (p.mt || 0) !== (m.f[fs[1]].mt || 0)) continue; if (p.uv) { const g = m.f[fs[1]]; if (!g.uv || [a, b].some(i => { const x = p.indexOf(i) * 2, y = g.indexOf(i) * 2; return Math.abs(p.uv[x] - g.uv[y]) + Math.abs(p.uv[x + 1] - g.uv[y + 1]) > 1e-5; })) continue; }
     const q = fwd ? [a, d, b, c] : [b, d, a, c], nn = norm(add(N[fs[0]], N[fs[1]])); let worst = 0, ok = true;
     for (let i = 0; i < 4; i++) { const u = norm(sub(m.v[q[i]], m.v[q[(i + 3) % 4]])), w = norm(sub(m.v[q[(i + 1) % 4]], m.v[q[i]])); if (dot(cross(u, w), nn) < .02) ok = false; worst = Math.max(worst, Math.abs(dot(u, w))); }
     if (ok) cand.push([worst + (1 - n) * 2, fs[0], fs[1], q]);
   }
-  cand.sort((a, b) => a[0] - b[0]); const gone = new Set(), born = []; for (const [, a, b, q] of cand) if (!gone.has(a) && !gone.has(b)) { gone.add(a); gone.add(b); if (m.f[a].uv) q.uv = q.flatMap(i => { const s = m.f[a].includes(i) ? m.f[a] : m.f[b], j = s.indexOf(i) * 2; return [s.uv[j], s.uv[j + 1]]; }); if (m.f[a].sm || m.f[b].sm) q.sm = q.map((i, k) => { const n = q[(k + 1) % 4], s = m.f[a].includes(i) && m.f[a].includes(n) ? m.f[a] : m.f[b]; return s.sm?.[s.indexOf(i)] || 0; }); born.push(q); }
+  cand.sort((a, b) => a[0] - b[0]); const gone = new Set(), born = []; for (const [, a, b, q] of cand) if (!gone.has(a) && !gone.has(b)) { gone.add(a); gone.add(b); if (m.f[a].uv) q.uv = q.flatMap(i => { const s = m.f[a].includes(i) ? m.f[a] : m.f[b], j = s.indexOf(i) * 2; return [s.uv[j], s.uv[j + 1]]; }); if (m.f[a].sm || m.f[b].sm) q.sm = q.map((i, k) => { const n = q[(k + 1) % 4], s = m.f[a].includes(i) && m.f[a].includes(n) ? m.f[a] : m.f[b]; return s.sm?.[s.indexOf(i)] || 0; }); tinted(q, m.f[a]); born.push(q); }
   return { v: m.v, f: [...m.f.filter((_, i) => !gone.has(i)), ...born], e: m.e };
 }
 export function subdivide(m, sel) {
@@ -576,7 +577,7 @@ export function flipFaces(m, sel) {
 }
 // Make every connected shell wind consistently, facing out.
 export function recalcNormals(m) {
-  const f = m.f.map(p => like(p.slice(), p)), rev = p => turned(p, { ...p, length: p.length, uv: p.uv, sm: p.sm }).reverse(), em = edgeMap(m), seen = new Set();
+  const f = m.f.map(p => like(p.slice(), p)), rev = p => turned(p, { ...p, length: p.length, uv: p.uv, sm: p.sm, mt: p.mt }).reverse(), em = edgeMap(m), seen = new Set();
   for (let s = 0; s < f.length; s++) {
     if (seen.has(s)) continue; const q = [s], shell = [s]; seen.add(s);
     while (q.length) {
@@ -662,9 +663,11 @@ export function bisect(m, ax = 0) {
   const e = []; for (const [a, b] of m.e) { const A = v[a][ax], B = v[b][ax]; if (A >= 0 && B >= 0) e.push([a, b]); else if (A * B < 0) e.push([A > 0 ? a : b, at(a, b)]); }
   return compact({ v, f, e }).mesh;
 }
-export function mirror(m, ax = 0) {
-  const v = m.v.slice(), to = m.v.map((p, i) => { if (Math.abs(p[ax]) < 1e-4) return i; const q = p.slice(); q[ax] = -q[ax]; return v.push(q) - 1; });
-  const f = m.f.slice(); for (const p of m.f) if (!p.every(i => to[i] === i)) f.push(flipped(like(p.map(i => to[i]), p)));
+// Points closer to the plane than `tol` are shared by both halves. A face that lies
+// in the plane would end up as a wall inside, so it is left out.
+export function mirror(m, ax = 0, tol = 1e-4) {
+  const v = m.v.slice(), to = m.v.map((p, i) => { if (Math.abs(p[ax]) <= tol) { if (p[ax]) { v[i] = p.slice(); v[i][ax] = 0; } return i; } const q = p.slice(); q[ax] = -q[ax]; return v.push(q) - 1; });
+  const flat = p => p.every(i => to[i] === i), walls = m.f.some(p => !flat(p)), f = walls ? m.f.filter(p => !flat(p)) : m.f.slice(); for (const p of m.f) if (!p.every(i => to[i] === i)) f.push(flipped(like(p.map(i => to[i]), p)));
   const e = m.e.slice(); for (const [a, b] of m.e) if (to[a] !== a || to[b] !== b) e.push([to[a], to[b]]);
   return { v, f, e };
 }
@@ -677,7 +680,7 @@ export function catmullClark(m) {
   }
   for (let i = 0; i < n; i++) { const P = m.v[i], j = i * 3; if (!nf[i] || (nb[i] && nb[i] !== 2)) { v[i] = P; continue; } if (nb[i]) { v[i] = [P[0] * .75 + rim[j] / 8, P[1] * .75 + rim[j + 1] / 8, P[2] * .75 + rim[j + 2] / 8]; continue; } const k = nf[i], e = 2 / ne[i], g = c => (Q[j + c] / k + R[j + c] * e + P[c] * (k - 3)) / k; v[i] = [g(0), g(1), g(2)]; }
   const slot = (a, b) => { if (a > b) { const x = a; a = b; b = x; } let k = at[a]; while (to[k] !== b) k++; return id[k]; }, f = [];
-  m.f.forEach((p, fi) => { const l = p.length, U = p.uv; let prev = slot(p[l - 1], p[0]), cu = 0, cv = 0; if (U) { for (let i = 0; i < l; i++) { cu += U[i * 2] / l; cv += U[i * 2 + 1] / l; } } for (let i = 0; i < l; i++) { const next = slot(p[i], p[(i + 1) % l]); const q = [p[i], next, n + fi, prev]; if (U) { const j = (i + 1) % l, h = (i + l - 1) % l; q.uv = [U[i * 2], U[i * 2 + 1], (U[i * 2] + U[j * 2]) / 2, (U[i * 2 + 1] + U[j * 2 + 1]) / 2, cu, cv, (U[i * 2] + U[h * 2]) / 2, (U[i * 2 + 1] + U[h * 2 + 1]) / 2]; } if (p.sm) q.sm = [p.sm[i], 0, 0, p.sm[(i + l - 1) % l]]; f.push(q); prev = next; } });
+  m.f.forEach((p, fi) => { const l = p.length, U = p.uv; let prev = slot(p[l - 1], p[0]), cu = 0, cv = 0; if (U) { for (let i = 0; i < l; i++) { cu += U[i * 2] / l; cv += U[i * 2 + 1] / l; } } for (let i = 0; i < l; i++) { const next = slot(p[i], p[(i + 1) % l]); const q = [p[i], next, n + fi, prev]; if (U) { const j = (i + 1) % l, h = (i + l - 1) % l; q.uv = [U[i * 2], U[i * 2 + 1], (U[i * 2] + U[j * 2]) / 2, (U[i * 2 + 1] + U[j * 2 + 1]) / 2, cu, cv, (U[i * 2] + U[h * 2]) / 2, (U[i * 2 + 1] + U[h * 2 + 1]) / 2]; } if (p.sm) q.sm = [p.sm[i], 0, 0, p.sm[(i + l - 1) % l]]; if (p.mt) q.mt = p.mt; f.push(q); prev = next; } });
   return { v: v.concat(fc, ep), f, e: m.e };
 }
 
@@ -701,11 +704,11 @@ export function parseOBJ(text) {
 // parts: [{ name, mesh }] with vertices already in world space
 export function toOBJ(parts, { lib = '', yup = true } = {}) {
   const out = ['# Modler'], n = x => +x.toFixed(6); let base = 1, tb = 1; if (lib) out.push('mtllib ' + lib);
-  for (const { name, mesh, mtl, VC } of parts) {
+  for (const { name, mesh, mtl, mtls, VC } of parts) {
     out.push('o ' + name.replace(/\s+/g, '_'));
     mesh.v.forEach(([x, y, z], i) => out.push((yup ? `v ${n(x)} ${n(z)} ${n(-y)}` : `v ${n(x)} ${n(y)} ${n(z)}`) + (VC ? ' ' + [0, 1, 2].map(k => +(VC[i * 4 + k] / 255).toFixed(4)).join(' ') : '')));
     const T = new Map(), ids = mesh.f.map(f => f.uv && f.map((_, i) => { const k = n(f.uv[i * 2]) + ' ' + n(f.uv[i * 2 + 1]); let j = T.get(k); if (j === undefined) { T.set(k, j = tb + T.size); out.push('vt ' + k); } return j; })); if (mtl) out.push('usemtl ' + mtl);
-    mesh.f.forEach((f, k) => out.push('f ' + f.map((i, c) => ids[k] ? i + base + '/' + ids[k][c] : i + base).join(' ')));
+    let cur = 0; mesh.f.forEach((f, k) => { if (mtls && (f.mt || 0) !== cur) out.push('usemtl ' + mtls[cur = f.mt || 0]); out.push('f ' + f.map((i, c) => ids[k] ? i + base + '/' + ids[k][c] : i + base).join(' ')); });
     for (const e of mesh.e) out.push('l ' + e.map(i => i + base).join(' '));
     base += mesh.v.length; tb += T.size;
   }

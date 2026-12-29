@@ -12,7 +12,7 @@ const S = {
   anim: { name: 'Animation', icon: 'pose', mode: 'pose', set: { tab: 'object', time: true } },
   render: { name: 'Rendering', icon: 'render', mode: 'object', look: true, set: { tab: 'scene' } }
 };
-export const MODES = { keep: 'Any', object: 'Object', edit: 'Edit', sculpt: 'Sculpt', paint: 'Paint', bones: 'Bones', pose: 'Pose', weight: 'Weights', vcol: 'Vertex paint' };
+export const MODES = { keep: 'Any', object: 'Object', edit: 'Edit', sculpt: 'Sculpt', paint: 'Paint', bones: 'Bones', pose: 'Pose', weight: 'Weights', vcol: 'Vertex paint', curve: 'Curve' };
 export function makeSpaces(c, layout) {
   const { $, el, btn, icon } = c, bar = $('spaces'), clone = x => JSON.parse(JSON.stringify(x)), base = layout.state(); let list = [], cur = null, n = 1;
   const make = (k, from) => { const q = S[k], b = clone(from || layout.fresh()); return { id: 's' + n++, k, name: q.name, mode: q.mode, look: !!q.look, wires: 0, L: { ...b, uv: false, time: false, prop: true, out: true, ...clone(q.set), on: { ...b.on, ...clone(q.set.on || {}) } } }; };
