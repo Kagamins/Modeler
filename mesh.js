@@ -206,7 +206,7 @@ const ON = 1e-3, hold = (p, from, clip) => { if (clip) for (let i = 0; i < 3; i+
 export function transformVerts(m, weights, fn, clip) {
   const v = m.v.slice();
   for (const [i, w] of weights) {
-    v[i] = hold(mix(m.v[i], fn(m.v[i]), w), m.v[i], clip);
+    v[i] = hold(mix(m.v[i], fn(m.v[i], i), w), m.v[i], clip);
   }
   return { ...m, v };
 }
