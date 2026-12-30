@@ -53,7 +53,7 @@ export function makeLook(T, renderer, scene) {
     get on() { return on; },
     material(s, o) { const l = [o, ...o.slots || []].map((q, i) => this.one((s.phys ||= [])[i] ||= mats(), s, q, i)); s.mesh.castShadow = (o.mat?.glass || 0) < .5; s.mesh.receiveShadow = true; return o.slots?.length && s.mesh.geometry.groups.length ? l : l[0]; },
     one(m, s, o, slot) {
-      const q = { ...MAT, ...o.mat }, map = slot ? null : s.map || null, tint = !!s.tinted, white = map || tint, see = q.alpha < 1; if (m.map !== map) { m.map = m.emissiveMap = map; m.needsUpdate = true; } if (m.vertexColors !== tint) { m.vertexColors = tint; m.needsUpdate = true; } if (m.transparent !== see) { m.transparent = see; m.needsUpdate = true; }
+      const q = { ...MAT, ...o.mat }, map = slot ? null : s.map || null, tint = !!s.tinted, white = map || s.hued, see = q.alpha < 1; if (m.map !== map) { m.map = m.emissiveMap = map; m.needsUpdate = true; } if (m.vertexColors !== tint) { m.vertexColors = tint; m.needsUpdate = true; } if (m.transparent !== see) { m.transparent = see; m.needsUpdate = true; }
       m.color.set(white ? '#ffffff' : o.color); m.roughness = q.rough; m.metalness = q.metal; m.emissive.set(map ? '#ffffff' : o.color); m.emissiveIntensity = q.glow; m.clearcoat = q.coat; m.clearcoatRoughness = q.coatr; m.transmission = q.glass; m.ior = q.ior; m.thickness = q.glass ? size * .12 : 0; m.opacity = q.alpha; m.depthWrite = q.alpha > .5;
       m.specularIntensity = q.spec * 2; m.sheen = q.sheen; m.sheenRoughness = .35; m.sheenColor.set(q.sheenc); m.iridescence = q.film; m.iridescenceIOR = 1.6; m.iridescenceThicknessRange = [180, 420]; dress(m, q, T, true); return m;
     },

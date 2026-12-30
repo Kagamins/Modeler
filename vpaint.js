@@ -29,7 +29,7 @@ export function makeVPaint(c) {
   /* ---------- strokes ---------- */
   function hit(st, x, y) { const r = c.rayAt(x, y), at = (M, p) => c.apply(M, p), o = at(st.Mi, r.o), d = K.sub(at(st.Mi, K.add(r.o, r.d)), o), h = blocksOf(st.m).ray(o, d); return h && { tri: h.tri, p: K.mad(o, d, h.t), d: K.norm(d) }; }
   function start(x, y, pr, e) {
-    const o = act(); if (!o || c.op) return null; const M = c.matrixOf(o), kind = e.altKey ? 'pick' : e.shiftKey || c.mods.shift ? 'soft' : (e.buttons & 32) > 0 ? 'erase' : VC.brush, m = c.posed(o), st = { vpaint: true, M, Mi: M.clone().invert(), k: Math.cbrt(Math.abs(M.determinant())) || 1, m, kind, base: c.doc, id: o.id, last: [x, y, pr], dabs: 0 }; const h = hit(st, x, y); if (!h) return null;
+    const o = act(); if (!o || c.op) return null; const M = c.matrixOf(o), kind = e.altKey ? 'pick' : e.shiftKey || c.mods.shift ? 'soft' : (e.buttons & 32) > 0 ? 'erase' : VC.brush, m = c.shownMesh(o), st = { vpaint: true, M, Mi: M.clone().invert(), k: Math.cbrt(Math.abs(M.determinant())) || 1, m, kind, base: c.doc, id: o.id, last: [x, y, pr], dabs: 0 }; const h = hit(st, x, y); if (!h) return null;
     st.map = c.mapOf(o); st.old = base(o); st.cur = st.old.slice(); st.n = o.mesh.v.length; st.mesh = o.mesh; st.near = K.edgeMap(o.mesh).near; st.N = K.vertNormals(m); st.mask = new Float32Array(st.n); st.D = new Float32Array(st.n); st.ink = kind === 'light' ? [255, 255, 255] : kind === 'dark' ? [0, 0, 0] : rgb(kind === 'erase' ? o.color : c.ink); if (kind === 'pick') pick(st, h); st.hit = h; return st;
   }
   function pick(st, h) { const { I } = flatOf(st.m), C = c.paletteOf(act()), l = [0, 1, 2].map(j => I[h.tri * 3 + j]), w = l.map(i => 1 / (K.len(K.sub(st.m.v[i], h.p)) + 1e-9)), s = w[0] + w[1] + w[2], base_ = C || solid(st.m.v.length, act().color); c.setInk(hexOf([0, 1, 2].map(k => l.reduce((a, i, j) => a + base_[i * 4 + k] * w[j] / s, 0)))); }
@@ -63,5 +63,5 @@ export function makeVPaint(c) {
     const num = (n, k, step, x) => c.numField(c.F('', n, step, x), () => VC[k], v => { VC[k] = v; keep(); if (k === 'r') c.showBrush(); }); p.append(num('Size', 'r', .4, { min: 3, max: 400, int: true }), num('Strength', 's', .004, { min: .02, max: 1 }), num('Hardness', 'hard', .004, { min: 0, max: 1 }));
     const x = btn('tog' + (VC.sym ? ' on' : ''), 'Mirror X', () => { VC.sym = !VC.sym; keep(); x.classList.toggle('on', VC.sym); x.setAttribute('aria-pressed', VC.sym); }); x.setAttribute('aria-pressed', VC.sym); const f = btn('tog', 'Fills', () => c.openMenu(more(), f)); p.append(x, f);
   }
-  return { VC, keep, tint, start, to, end, panel, more, pie, setBrush, solid };
+  return { LIN, VC, keep, tint, start, to, end, panel, more, pie, setBrush, solid };
 }

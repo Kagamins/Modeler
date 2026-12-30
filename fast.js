@@ -23,10 +23,21 @@ function patch(m) {
 // Give a rebuilt mesh the face list of the previous one when nothing but positions changed.
 export function adopt(prev, next) {
   if (prev.f === next.f || prev.f.length !== next.f.length || prev.v.length !== next.v.length || prev.e.length !== next.e.length) return next; const same = (a, b) => { if (a === b) return true; if (a.length !== b.length) return false; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true; };
-  const list = (a, b) => a === b || (!!a && !!b && same(a, b)); for (let i = 0; i < next.f.length; i++) { const p = prev.f[i], q = next.f[i]; if (!same(p, q) || !list(p.uv, q.uv) || !list(p.sm, q.sm) || p.mt !== q.mt) return next; } for (let i = 0; i < next.e.length; i++) if (!same(prev.e[i], next.e[i])) return next; return { ...next, f: prev.f, e: prev.e };
+  const list = (a, b) => a === b || (!!a && !!b && same(a, b)); for (let i = 0; i < next.f.length; i++) { const p = prev.f[i], q = next.f[i]; if (!same(p, q) || !list(p.uv, q.uv) || !list(p.sm, q.sm) || p.mt !== q.mt || p.hd !== q.hd) return next; } for (let i = 0; i < next.e.length; i++) if (!same(prev.e[i], next.e[i])) return next; return { ...next, f: prev.f, e: prev.e };
 }
 // The triangles that use each vertex.
 export function around(I, n) { const at = new Uint32Array(n + 1); for (let i = 0; i < I.length; i++) at[I[i] + 1]++; for (let i = 0; i < n; i++) at[i + 1] += at[i]; const fill = at.slice(0, n), to = new Uint32Array(I.length); for (let i = 0; i < I.length; i++) to[fill[I[i]]++] = i / 3 | 0; return { at, to }; }
+
+/* ---------- hidden faces ---------- */
+// A face with `hd` is hidden while its object is being worked on. `visible` is the same
+// mesh without those faces: the points keep their numbers, `was` gives each face its own.
+const seenF = new WeakMap(), seenM = new WeakMap();
+const sift = f => { let t = seenF.get(f); if (t === undefined) { t = null; if (f.some(p => p.hd)) { const o = [], was = []; f.forEach((p, i) => { if (!p.hd) { o.push(p); was.push(i); } }); t = { f: o, was: Uint32Array.from(was) }; } seenF.set(f, t); } return t; };
+export const veiled = m => !!sift(m.f);
+export function visible(m) { const t = sift(m.f); if (!t) return m; let r = seenM.get(m); if (!r) seenM.set(m, r = { v: m.v, f: t.f, e: m.e }); return r; }
+export const faceOf = (m, i) => sift(m.f)?.was[i] ?? i;
+// Points that only hidden faces use, as 0 or 1; null when nothing is hidden.
+export function buried(m) { const t = sift(m.f); if (!t) return null; if (t.n === m.v.length && t.e === m.e) return t.shut; const s = new Uint8Array(m.v.length); for (const p of m.f) if (p.hd) for (const i of p) s[i] = 1; for (const p of t.f) for (const i of p) s[i] = 0; for (const [a, b] of m.e) s[a] = s[b] = 0; t.n = m.v.length; t.e = m.e; return t.shut = s; }
 
 /* ---------- blocks ---------- */
 // Triangles sorted into a coarse grid, each cell with its own bounds. Quick to

@@ -8,7 +8,7 @@ const { sub, dot, cross, len, norm, add, mul, everts, ekey, edgeMap } = K;
 
 const known = new WeakMap();
 export function hasUV(m) { let h = known.get(m.f); if (h === undefined) known.set(m.f, h = m.f.some(f => f.uv)); return h; }
-const keep = (p, uv, sm = p.sm) => { const q = p.slice(); if (uv) q.uv = uv; if (sm && sm.some(Boolean)) q.sm = sm; if (p.mt) q.mt = p.mt; return q; };
+const keep = (p, uv, sm = p.sm) => { const q = p.slice(); if (uv) q.uv = uv; if (sm && sm.some(Boolean)) q.sm = sm; if (p.mt) q.mt = p.mt; if (p.hd) q.hd = 1; return q; };
 export const setUV = (m, map) => ({ ...m, f: m.f.map((p, i) => map.has(i) ? keep(p, map.get(i)) : p) });
 export const dropUV = m => ({ ...m, f: m.f.map(p => p.uv ? keep(p, null) : p) });
 

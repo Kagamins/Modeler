@@ -2,7 +2,7 @@
 // place, and faces that are cut hand their texture corners on.
 import * as K from './mesh.js';
 const { add, sub, mul, mad, dot, cross, len, norm, mix, mean, ekey, everts, edgeMap, within, like } = K;
-const tint = (q, p) => { if (p.mt) q.mt = p.mt; return q; };
+const tint = (q, p) => { if (p.mt) q.mt = p.mt; if (p.hd) q.hd = 1; return q; };
 const facesAt = (m, i, em = edgeMap(m)) => { const s = new Set(); for (const j of em.near.of(i)) for (const f of em.get(ekey(i, j)) || []) s.add(f); return [...s]; };
 const local = (m, i) => { let n = [0, 0, 0]; for (const f of facesAt(m, i)) n = add(n, K.faceNormal(m, m.f[f])); return norm(n); };
 

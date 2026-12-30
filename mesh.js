@@ -64,13 +64,13 @@ export function edgeMap(m) { let c = edgeCache.get(m.f); if (!c || c.e !== m.e |
 
 /* ---------- texture coordinates ---------- */
 // A face array can carry `uv` and `sm` (see uv.js) and `mt`, its material slot. These hand them on to a new face.
-export const like = (q, p) => { if (p.uv) q.uv = p.uv; if (p.sm) q.sm = p.sm; if (p.mt) q.mt = p.mt; return q; };
-const turned = (q, p) => { const n = p.length; if (p.mt) q.mt = p.mt; if (p.uv) { const u = q.uv = []; for (let i = n - 1; i >= 0; i--) u.push(p.uv[i * 2], p.uv[i * 2 + 1]); } if (p.sm) { const o = q.sm = []; for (let i = 0; i < n; i++) o.push(p.sm[(2 * n - 2 - i) % n]); } return q; };
-const tinted = (q, p) => { if (p.mt) q.mt = p.mt; return q; };
+export const like = (q, p) => { if (p.uv) q.uv = p.uv; if (p.sm) q.sm = p.sm; if (p.mt) q.mt = p.mt; if (p.hd) q.hd = 1; return q; };
+const turned = (q, p) => { const n = p.length; if (p.mt) q.mt = p.mt; if (p.hd) q.hd = 1; if (p.uv) { const u = q.uv = []; for (let i = n - 1; i >= 0; i--) u.push(p.uv[i * 2], p.uv[i * 2 + 1]); } if (p.sm) { const o = q.sm = []; for (let i = 0; i < n; i++) o.push(p.sm[(2 * n - 2 - i) % n]); } return q; };
+const tinted = (q, p) => { if (p.mt) q.mt = p.mt; if (p.hd) q.hd = 1; return q; };
 export const flipped = p => turned(p.slice().reverse(), p);
 // q lies inside p. Its corners are corners of p or sit at a known mix of them: at(id) -> [[corner id, weight]...].
 export function within(q, p, at) {
-  if (p.mt) q.mt = p.mt; if (!p.uv && !p.sm) return q; const w = i => p.includes(i) ? [[i, 1]] : at?.(i); if (p.uv) { const u = []; for (const i of q) { let x = 0, y = 0; const l = w(i); if (!l) return q; for (const [c, k] of l) { const j = p.indexOf(c) * 2; if (j < 0) return q; x += p.uv[j] * k; y += p.uv[j + 1] * k; } u.push(x, y); } q.uv = u; }
+  if (p.mt) q.mt = p.mt; if (p.hd) q.hd = 1; if (!p.uv && !p.sm) return q; const w = i => p.includes(i) ? [[i, 1]] : at?.(i); if (p.uv) { const u = []; for (const i of q) { let x = 0, y = 0; const l = w(i); if (!l) return q; for (const [c, k] of l) { const j = p.indexOf(c) * 2; if (j < 0) return q; x += p.uv[j] * k; y += p.uv[j + 1] * k; } u.push(x, y); } q.uv = u; }
   if (p.sm) { const n = p.length, on = i => { const l = w(i)?.map(c => p.indexOf(c[0])); return !l ? [] : l.length === 1 ? [l[0], (l[0] + n - 1) % n] : l.length === 2 ? [(l[0] + 1) % n === l[1] ? l[0] : l[1]] : []; }; q.sm = q.map((a, i) => { const x = on(a), y = on(q[(i + 1) % q.length]); let b = 0; for (const e of x) if (y.includes(e) && p.sm[e] > b) b = p.sm[e]; return b; }); } return q;
 }
 
@@ -87,7 +87,7 @@ export function selFaces(m, sel) {
   if (sel.mode === 'f') return new Set(sel.set);
   const o = new Set();
   m.f.forEach((f, fi) => {
-    const all = sel.mode === 'v' ? f.every(i => sel.set.has(i)) : f.every((a, i) => sel.set.has(ekey(a, f[(i + 1) % f.length])));
+    if (f.hd) return; const all = sel.mode === 'v' ? f.every(i => sel.set.has(i)) : f.every((a, i) => sel.set.has(ekey(a, f[(i + 1) % f.length])));
     if (all) o.add(fi);
   });
   return o;
@@ -577,7 +577,7 @@ export function flipFaces(m, sel) {
 }
 // Make every connected shell wind consistently, facing out.
 export function recalcNormals(m) {
-  const f = m.f.map(p => like(p.slice(), p)), rev = p => turned(p, { ...p, length: p.length, uv: p.uv, sm: p.sm, mt: p.mt }).reverse(), em = edgeMap(m), seen = new Set();
+  const f = m.f.map(p => like(p.slice(), p)), rev = p => turned(p, { ...p, length: p.length, uv: p.uv, sm: p.sm, mt: p.mt, hd: p.hd }).reverse(), em = edgeMap(m), seen = new Set();
   for (let s = 0; s < f.length; s++) {
     if (seen.has(s)) continue; const q = [s], shell = [s]; seen.add(s);
     while (q.length) {
@@ -677,7 +677,7 @@ const SHARP = Float64Array.from({ length: 128 }, (_, c) => c >= 100 ? Infinity :
 export function creases(m) { const o = new Map(); for (const p of m.f) if (p.sm) p.sm.forEach((x, i) => { if (x > 1) o.set(ekey(p[i], p[(i + 1) % p.length]), (x >> 1) / 100); }); return o; }
 export function setCrease(m, edges, to) { // `to` is a number from 0 to 1, or a rule (edge) => number
   const c = new Map(); for (const k of edges) c.set(k, Math.round(Math.max(0, Math.min(1, typeof to === 'function' ? to(k) : to)) * 100)); const em = edgeMap(m), hit = new Set(); for (const k of edges) for (const fi of em.get(k) || []) hit.add(fi); if (!hit.size) return null;
-  const f = m.f.slice(); for (const fi of hit) { const p = m.f[fi], q = p.slice(), sm = p.map((a, i) => { const k = ekey(a, p[(i + 1) % p.length]), x = p.sm?.[i] || 0; return c.has(k) ? x & 1 | c.get(k) << 1 : x; }); if (p.uv) q.uv = p.uv; if (p.mt) q.mt = p.mt; if (sm.some(Boolean)) q.sm = sm; f[fi] = q; } return { ...m, f };
+  const f = m.f.slice(); for (const fi of hit) { const p = m.f[fi], q = p.slice(), sm = p.map((a, i) => { const k = ekey(a, p[(i + 1) % p.length]), x = p.sm?.[i] || 0; return c.has(k) ? x & 1 | c.get(k) << 1 : x; }); if (p.uv) q.uv = p.uv; if (p.mt) q.mt = p.mt; if (p.hd) q.hd = 1; if (sm.some(Boolean)) q.sm = sm; f[fi] = q; } return { ...m, f };
 }
 export function catmullClark(m) {
   const em = edgeMap(m), n = m.v.length, F = m.f.length, { at, end, to, f1, f2, more } = em, v = new Array(n), id = new Int32Array(to.length).fill(-1), Q = new Float64Array(n * 3), R = new Float64Array(n * 3), rim = new Float64Array(n * 3), nf = new Uint32Array(n), ne = new Uint32Array(n), nb = new Uint32Array(n);
@@ -692,7 +692,7 @@ export function catmullClark(m) {
     const P = m.v[i], j = i * 3, all = w.n + nb[i]; if (all < 2) continue; let to_ = P; if (all === 2) to_ = [0, 1, 2].map(c => P[c] * .75 + (w.x[c] + (nb[i] ? 2 * rim[j + c] - nb[i] * P[c] : 0)) / 8); v[i] = mix(v[i], to_, Math.min(1, w.s / w.n));
   }
   const slot = (a, b) => { if (a > b) { const x = a; a = b; b = x; } let k = at[a]; while (to[k] !== b) k++; return id[k]; }, f = [];
-  m.f.forEach((p, fi) => { const l = p.length, U = p.uv; let prev = slot(p[l - 1], p[0]), cu = 0, cv = 0; if (U) { for (let i = 0; i < l; i++) { cu += U[i * 2] / l; cv += U[i * 2 + 1] / l; } } for (let i = 0; i < l; i++) { const next = slot(p[i], p[(i + 1) % l]); const q = [p[i], next, n + fi, prev]; if (U) { const j = (i + 1) % l, h = (i + l - 1) % l; q.uv = [U[i * 2], U[i * 2 + 1], (U[i * 2] + U[j * 2]) / 2, (U[i * 2 + 1] + U[j * 2 + 1]) / 2, cu, cv, (U[i * 2] + U[h * 2]) / 2, (U[i * 2 + 1] + U[h * 2 + 1]) / 2]; } if (p.sm) { const x = childMark(p.sm[i]), y = childMark(p.sm[(i + l - 1) % l]); if (x || y) q.sm = [x, 0, 0, y]; } if (p.mt) q.mt = p.mt; f.push(q); prev = next; } });
+  m.f.forEach((p, fi) => { const l = p.length, U = p.uv; let prev = slot(p[l - 1], p[0]), cu = 0, cv = 0; if (U) { for (let i = 0; i < l; i++) { cu += U[i * 2] / l; cv += U[i * 2 + 1] / l; } } for (let i = 0; i < l; i++) { const next = slot(p[i], p[(i + 1) % l]); const q = [p[i], next, n + fi, prev]; if (U) { const j = (i + 1) % l, h = (i + l - 1) % l; q.uv = [U[i * 2], U[i * 2 + 1], (U[i * 2] + U[j * 2]) / 2, (U[i * 2 + 1] + U[j * 2 + 1]) / 2, cu, cv, (U[i * 2] + U[h * 2]) / 2, (U[i * 2 + 1] + U[h * 2 + 1]) / 2]; } if (p.sm) { const x = childMark(p.sm[i]), y = childMark(p.sm[(i + l - 1) % l]); if (x || y) q.sm = [x, 0, 0, y]; } if (p.mt) q.mt = p.mt; if (p.hd) q.hd = 1; f.push(q); prev = next; } });
   return { v: v.concat(fc, ep), f, e: m.e };
 }
 
