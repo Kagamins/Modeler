@@ -5,7 +5,7 @@ import { sharpEdges } from './tools.js';
 import { blocksOf, flatOf } from './fast.js';
 const { add, sub, mul, mad, dot, cross, len, norm, mix } = K;
 const rand = s => () => { s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
-const need = (p, env, what) => { if (p.target == null) throw new Error(what); const t = env.target(p.target); if (!t) throw new Error('That object is missing or points back here'); return t; };
+export const need = (p, env, what) => { if (p.target == null) throw new Error(what); const t = env.target(p.target); if (!t) throw new Error('That object is missing or points back here'); return t; };
 
 // Closest point of a triangle (Ericson).
 function onTri(p, a, b, c) {
@@ -23,7 +23,7 @@ export function closeHoles(m, max = Infinity, able = () => true) {
   return f.length === m.f.length ? m : { ...m, f };
 }
 // The points of a line drawn with loose edges, in order.
-function lineOf(m) {
+export function lineOf(m) {
   if (m.line) return m.line; let es = m.e; if (!es.length) { es = []; for (const [k, fs] of K.edgeMap(m)) if (fs.length === 1) es.push(K.everts(k)); } if (!es.length) throw new Error('The path needs loose edges or an open border'); const near = new Map(), tie = (a, b) => (near.get(a) || near.set(a, []).get(a)).push(b); for (const [a, b] of es) { tie(a, b); tie(b, a); }
   const start = [...near.keys()].find(i => near.get(i).length === 1) ?? es[0][0], l = [start], seen = new Set(l); let c = start, closed = false; for (;;) { const n = near.get(c).find(i => !seen.has(i)); if (n === undefined) { closed = l.length > 2 && near.get(c).includes(start); break; } seen.add(n); l.push(n); c = n; } const p = l.map(i => m.v[i]); if (closed) p.push(p[0]); return { p, closed };
 }

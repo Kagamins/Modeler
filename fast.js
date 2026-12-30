@@ -96,6 +96,10 @@ export class Skin {
   // false when a rebuild is needed; otherwise [first, last + 1] of what changed.
   update(m, live) {
     if (m.f !== this.m.f || m.v.length !== this.m.v.length || (this.stale && !live)) return false; const d = diff(this.m.v, m.v); this.m = m; if (!d.length) return [0, 0]; if (this.shade === 'auto') { if (!live) return false; this.stale = true; }
+    if (d.length > m.v.length / 6) { // most of it moved: going through everything in order beats collecting what changed
+      const n = m.v.length, { vt, F, P } = this, V = m.v, t = this.mark ||= { f: new Uint8Array(m.f.length), v: new Uint8Array(n) }; t.f.fill(0); t.v.fill(0); if (this.V) { for (let i = 0; i < this.count; i++) { const q = V[this.V[i]]; P[i * 3] = q[0]; P[i * 3 + 1] = q[1]; P[i * 3 + 2] = q[2]; } } else for (const v of d) { const q = V[v]; P[v * 3] = q[0]; P[v * 3 + 1] = q[1]; P[v * 3 + 2] = q[2]; }
+      for (const v of d) for (let k = vt.at[v]; k < vt.at[v + 1]; k++) t.f[F[vt.to[k]]] = 1; let lo = -1, hi = 0; for (let f = 0; f < t.f.length; f++) if (t.f[f]) { this.faceN(f); const p = m.f[f]; for (let i = 0; i < p.length; i++) t.v[p[i]] = 1; } for (let v = 0; v < n; v++) if (t.v[v]) { this.light(v); if (lo < 0) lo = v; hi = v; } return lo < 0 ? [0, 0] : this.V ? [this.at[lo], this.at[hi + 1]] : [lo, hi + 1];
+    }
     const { vt, F, P } = this, faces = new Set(), ring = new Set(); for (const v of d) { if (this.V) for (let i = this.at[v]; i < this.at[v + 1]; i++) P.set(m.v[v], i * 3); else P.set(m.v[v], v * 3); for (let k = vt.at[v]; k < vt.at[v + 1]; k++) faces.add(F[vt.to[k]]); }
     for (const f of faces) { this.faceN(f); for (const v of m.f[f]) ring.add(v); } let lo = Infinity, hi = 0; for (const v of ring) { this.light(v); const a = this.V ? this.at[v] : v, z = this.V ? this.at[v + 1] : v + 1; if (a < lo) lo = a; if (z > hi) hi = z; } return lo < hi ? [lo, hi] : [0, 0];
   }

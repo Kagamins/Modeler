@@ -71,7 +71,7 @@ export const flipped = p => turned(p.slice().reverse(), p);
 // q lies inside p. Its corners are corners of p or sit at a known mix of them: at(id) -> [[corner id, weight]...].
 export function within(q, p, at) {
   if (p.mt) q.mt = p.mt; if (!p.uv && !p.sm) return q; const w = i => p.includes(i) ? [[i, 1]] : at?.(i); if (p.uv) { const u = []; for (const i of q) { let x = 0, y = 0; const l = w(i); if (!l) return q; for (const [c, k] of l) { const j = p.indexOf(c) * 2; if (j < 0) return q; x += p.uv[j] * k; y += p.uv[j + 1] * k; } u.push(x, y); } q.uv = u; }
-  if (p.sm) { const n = p.length, on = i => { const l = w(i)?.map(c => p.indexOf(c[0])); return !l ? [] : l.length === 1 ? [l[0], (l[0] + n - 1) % n] : l.length === 2 ? [(l[0] + 1) % n === l[1] ? l[0] : l[1]] : []; }; q.sm = q.map((a, i) => { const x = on(a), y = on(q[(i + 1) % q.length]); return +x.some(e => y.includes(e) && p.sm[e]); }); } return q;
+  if (p.sm) { const n = p.length, on = i => { const l = w(i)?.map(c => p.indexOf(c[0])); return !l ? [] : l.length === 1 ? [l[0], (l[0] + n - 1) % n] : l.length === 2 ? [(l[0] + 1) % n === l[1] ? l[0] : l[1]] : []; }; q.sm = q.map((a, i) => { const x = on(a), y = on(q[(i + 1) % q.length]); let b = 0; for (const e of x) if (y.includes(e) && p.sm[e] > b) b = p.sm[e]; return b; }); } return q;
 }
 
 /* ---------- selection ---------- */
@@ -671,16 +671,28 @@ export function mirror(m, ax = 0, tol = 1e-4) {
   const e = m.e.slice(); for (const [a, b] of m.e) if (to[a] !== a || to[b] !== b) e.push([to[a], to[b]]);
   return { v, f, e };
 }
+// Edge marks: `sm` holds one number per corner for the edge that starts there. Bit 0 is a
+// seam, the rest is the crease in hundredths, so every tool that hands on seams hands on creases.
+const SHARP = Float64Array.from({ length: 128 }, (_, c) => c >= 100 ? Infinity : c * c / 1000), childMark = x => { const s = SHARP[x >> 1] - 1; return x & 1 | (s === Infinity ? 100 : s > 0 ? Math.round(Math.sqrt(s * 1000)) : 0) << 1; };
+export function creases(m) { const o = new Map(); for (const p of m.f) if (p.sm) p.sm.forEach((x, i) => { if (x > 1) o.set(ekey(p[i], p[(i + 1) % p.length]), (x >> 1) / 100); }); return o; }
+export function setCrease(m, edges, to) { // `to` is a number from 0 to 1, or a rule (edge) => number
+  const c = new Map(); for (const k of edges) c.set(k, Math.round(Math.max(0, Math.min(1, typeof to === 'function' ? to(k) : to)) * 100)); const em = edgeMap(m), hit = new Set(); for (const k of edges) for (const fi of em.get(k) || []) hit.add(fi); if (!hit.size) return null;
+  const f = m.f.slice(); for (const fi of hit) { const p = m.f[fi], q = p.slice(), sm = p.map((a, i) => { const k = ekey(a, p[(i + 1) % p.length]), x = p.sm?.[i] || 0; return c.has(k) ? x & 1 | c.get(k) << 1 : x; }); if (p.uv) q.uv = p.uv; if (p.mt) q.mt = p.mt; if (sm.some(Boolean)) q.sm = sm; f[fi] = q; } return { ...m, f };
+}
 export function catmullClark(m) {
   const em = edgeMap(m), n = m.v.length, F = m.f.length, { at, end, to, f1, f2, more } = em, v = new Array(n), id = new Int32Array(to.length).fill(-1), Q = new Float64Array(n * 3), R = new Float64Array(n * 3), rim = new Float64Array(n * 3), nf = new Uint32Array(n), ne = new Uint32Array(n), nb = new Uint32Array(n);
   const fc = new Array(F); m.f.forEach((p, fi) => { let x = 0, y = 0, z = 0; const l = p.length; for (const i of p) { const a = m.v[i]; x += a[0]; y += a[1]; z += a[2]; } x /= l; y /= l; z /= l; fc[fi] = [x, y, z]; for (const i of p) { Q[i * 3] += x; Q[i * 3 + 1] += y; Q[i * 3 + 2] += z; nf[i]++; } });
+  const cr = m.f.some(p => p.sm) ? creases(m) : null, tight = cr?.size ? cr : null, cs = tight && new Map();
   const ep = []; for (let a = 0; a < n; a++) for (let k = at[a]; k < end[a]; k++) {
-    if (f1[k] < 0) continue; const b = to[k], A = m.v[a], B = m.v[b], M = [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2, (A[2] + B[2]) / 2], pair = f2[k] >= 0 && !more.has(k); id[k] = n + F + ep.length; let e = M; if (pair) { const p = fc[f1[k]], q = fc[f2[k]]; e = [M[0] / 2 + (p[0] + q[0]) / 4, M[1] / 2 + (p[1] + q[1]) / 4, M[2] / 2 + (p[2] + q[2]) / 4]; } ep.push(e);
+    if (f1[k] < 0) continue; const b = to[k], A = m.v[a], B = m.v[b], M = [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2, (A[2] + B[2]) / 2], pair = f2[k] >= 0 && !more.has(k); id[k] = n + F + ep.length; let e = M; if (pair) { const p = fc[f1[k]], q = fc[f2[k]]; e = [M[0] / 2 + (p[0] + q[0]) / 4, M[1] / 2 + (p[1] + q[1]) / 4, M[2] / 2 + (p[2] + q[2]) / 4]; } if (tight && pair) { const c = tight.get(ekey(a, b)); if (c) { const s = SHARP[Math.round(c * 100)]; e = mix(e, M, Math.min(1, s)); for (const [i, B_] of [[a, B], [b, A]]) { const w = cs.get(i) || cs.set(i, { n: 0, s: 0, x: [0, 0, 0] }).get(i); w.n++; w.s += Math.min(1, s); w.x = add(w.x, B_); } } } ep.push(e);
     for (const i of [a, b]) { ne[i]++; for (let j = 0; j < 3; j++) { R[i * 3 + j] += M[j]; if (!pair) rim[i * 3 + j] += M[j]; } if (!pair) nb[i]++; }
   }
   for (let i = 0; i < n; i++) { const P = m.v[i], j = i * 3; if (!nf[i] || (nb[i] && nb[i] !== 2)) { v[i] = P; continue; } if (nb[i]) { v[i] = [P[0] * .75 + rim[j] / 8, P[1] * .75 + rim[j + 1] / 8, P[2] * .75 + rim[j + 2] / 8]; continue; } const k = nf[i], e = 2 / ne[i], g = c => (Q[j + c] / k + R[j + c] * e + P[c] * (k - 3)) / k; v[i] = [g(0), g(1), g(2)]; }
+  if (cs) for (const [i, w] of cs) { // three or more sharp edges make a corner, two a ridge
+    const P = m.v[i], j = i * 3, all = w.n + nb[i]; if (all < 2) continue; let to_ = P; if (all === 2) to_ = [0, 1, 2].map(c => P[c] * .75 + (w.x[c] + (nb[i] ? 2 * rim[j + c] - nb[i] * P[c] : 0)) / 8); v[i] = mix(v[i], to_, Math.min(1, w.s / w.n));
+  }
   const slot = (a, b) => { if (a > b) { const x = a; a = b; b = x; } let k = at[a]; while (to[k] !== b) k++; return id[k]; }, f = [];
-  m.f.forEach((p, fi) => { const l = p.length, U = p.uv; let prev = slot(p[l - 1], p[0]), cu = 0, cv = 0; if (U) { for (let i = 0; i < l; i++) { cu += U[i * 2] / l; cv += U[i * 2 + 1] / l; } } for (let i = 0; i < l; i++) { const next = slot(p[i], p[(i + 1) % l]); const q = [p[i], next, n + fi, prev]; if (U) { const j = (i + 1) % l, h = (i + l - 1) % l; q.uv = [U[i * 2], U[i * 2 + 1], (U[i * 2] + U[j * 2]) / 2, (U[i * 2 + 1] + U[j * 2 + 1]) / 2, cu, cv, (U[i * 2] + U[h * 2]) / 2, (U[i * 2 + 1] + U[h * 2 + 1]) / 2]; } if (p.sm) q.sm = [p.sm[i], 0, 0, p.sm[(i + l - 1) % l]]; if (p.mt) q.mt = p.mt; f.push(q); prev = next; } });
+  m.f.forEach((p, fi) => { const l = p.length, U = p.uv; let prev = slot(p[l - 1], p[0]), cu = 0, cv = 0; if (U) { for (let i = 0; i < l; i++) { cu += U[i * 2] / l; cv += U[i * 2 + 1] / l; } } for (let i = 0; i < l; i++) { const next = slot(p[i], p[(i + 1) % l]); const q = [p[i], next, n + fi, prev]; if (U) { const j = (i + 1) % l, h = (i + l - 1) % l; q.uv = [U[i * 2], U[i * 2 + 1], (U[i * 2] + U[j * 2]) / 2, (U[i * 2 + 1] + U[j * 2 + 1]) / 2, cu, cv, (U[i * 2] + U[h * 2]) / 2, (U[i * 2 + 1] + U[h * 2 + 1]) / 2]; } if (p.sm) { const x = childMark(p.sm[i]), y = childMark(p.sm[(i + l - 1) % l]); if (x || y) q.sm = [x, 0, 0, y]; } if (p.mt) q.mt = p.mt; f.push(q); prev = next; } });
   return { v: v.concat(fc, ep), f, e: m.e };
 }
 

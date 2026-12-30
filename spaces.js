@@ -1,8 +1,9 @@
 // Workspaces: named screens, each with its own panels, tools and mode. Whatever the
 // person changes while a workspace is open stays with it.
+import { twoViews } from './views.js';
 const S = {
   layout: { name: 'Layout', icon: 'cube', mode: 'object', set: { tab: 'object' } },
-  model: { name: 'Modeling', icon: 'edit', mode: 'edit', set: { tab: 'mods' } },
+  model: { name: 'Modeling', icon: 'edit', mode: 'edit', set: { tab: 'mods', views: twoViews() } },
   sculpt: { name: 'Sculpting', icon: 'sculpt', mode: 'sculpt', set: { prop: false } },
   uv: { name: 'UV', icon: 'uv', mode: 'edit', sel: 'e', set: { tab: 'surface', uv: true, on: { edit: ['move', 'seam', 'unseam', 'path', 'unwrap', 'uvArrange', 'uvPack', 'uv', 'edges', 'faces'] } } },
   paint: { name: 'Painting', icon: 'paint', mode: 'paint', set: { tab: 'surface', uv: true, uvw: .38 } },
@@ -15,13 +16,14 @@ const S = {
 export const MODES = { keep: 'Any', object: 'Object', edit: 'Edit', sculpt: 'Sculpt', paint: 'Paint', bones: 'Bones', pose: 'Pose', weight: 'Weights', vcol: 'Vertex paint', curve: 'Curve' };
 export function makeSpaces(c, layout) {
   const { $, el, btn, icon } = c, bar = $('spaces'), clone = x => JSON.parse(JSON.stringify(x)), base = layout.state(); let list = [], cur = null, n = 1;
-  const make = (k, from) => { const q = S[k], b = clone(from || layout.fresh()); return { id: 's' + n++, k, name: q.name, mode: q.mode, look: !!q.look, wires: 0, L: { ...b, uv: false, time: false, prop: true, out: true, ...clone(q.set), on: { ...b.on, ...clone(q.set.on || {}) } } }; };
+  const make = (k, from) => { const q = S[k], b = clone(from || layout.fresh()); return { id: 's' + n++, k, name: q.name, mode: q.mode, look: !!q.look, wires: 0, L: { ...b, uv: false, time: false, prop: true, out: true, views: undefined, ...clone(q.set), on: { ...b.on, ...clone(q.set.on || {}) } } }; };
   const free = name => { const u = new Set(list.map(s => s.name)); let t = name, i = 1; while (u.has(t)) t = name + ' ' + ++i; return t; };
   const save = () => c.store.set('spaces', JSON.stringify({ v: 1, n, cur: cur.id, list }));
   try { const s = JSON.parse(c.store.get('spaces')); if (s?.v === 1 && Array.isArray(s.list) && s.list.length && s.list.every(q => q.L?.rails && typeof q.name === 'string')) { list = s.list; n = s.n; cur = list.find(q => q.id === s.cur) || list[0]; } } catch { /* first visit */ }
+  for (const s of list) if (s.k === 'model' && !s.L.views) s.L.views = twoViews(); // came with two views later
   if (!cur) { list = Object.keys(S).filter(k => !S[k].extra).map(k => make(k, base)); cur = list.find(s => s.k === { edit: 'model', sculpt: 'sculpt', paint: 'paint' }[c.mode]) || list[0]; }
   function go(s, quiet) {
-    if (layout.arranging) layout.arrange(false); c.settle(); c.closePops(); cur = s; layout.load(clone(s.L)); $('toast').classList.remove('show'); if (!quiet) { c.setLook(!!s.look); c.setWires(s.wires || 0); if (s.mode !== 'keep') c.enter(s.mode, S[s.k]?.sel, s.k === 'anim'); } save(); draw(); bar.querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    if (layout.arranging) layout.arrange(false); c.settle(); c.closePops(); if (cur && cur !== s && cur.L) cur.L.views = c.viewState(); cur = s; layout.load(clone(s.L)); $('toast').classList.remove('show'); if (!quiet) { c.setLook(!!s.look); c.setWires(s.wires || 0); if (s.mode !== 'keep') c.enter(s.mode, S[s.k]?.sel, s.k === 'anim'); } save(); draw(); bar.querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
   const move = (s, d) => { const i = list.indexOf(s), j = i + d; if (j < 0 || j >= list.length) return; list.splice(i, 1); list.splice(j, 0, s); save(); draw(); };
   const add = s => { list.splice(list.indexOf(cur) + 1, 0, s); go(s); };

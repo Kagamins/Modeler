@@ -5,9 +5,10 @@ import * as K from './mesh.js';
 import { boolean, remesh, decimate } from './solid.js';
 import { inherit, project } from './uv.js';
 import { via, viaOf } from './vmap.js';
-import { MORE } from './modmore.js';
+import { MORE, lineOf, need } from './modmore.js';
+import { NEW } from './modnew.js';
 
-export const LIMIT = 500000; // faces a stack may produce before it is cut short
+export const LIMIT = 1200000; // faces a stack may produce before it is cut short
 const N = (k, name, step, x = {}) => ({ k, name, step, kind: 'num', ...x }), C = (k, name, opts, x = {}) => ({ k, name, opts, kind: 'choice', ...x }), B = (k, name, x = {}) => ({ k, name, kind: 'bool', ...x });
 const AXIS = [[0, 'X'], [1, 'Y'], [2, 'Z']], int = (min, max) => ({ min, max, int: true });
 const spanOf = m => { const lo = [1e99, 1e99, 1e99], hi = [-1e99, -1e99, -1e99]; for (const p of m.v) for (let i = 0; i < 3; i++) { if (p[i] < lo[i]) lo[i] = p[i]; if (p[i] > hi[i]) hi[i] = p[i]; } return { lo, hi, d: hi.map((h, i) => Math.max(0, h - lo[i])) }; };
@@ -60,7 +61,7 @@ export const TYPES = {
     run(m, p) { const c = K.mean(m.v), d = q => { const w = K.sub(q, c); if (p.to === 'c') w[2] = 0; return p.to === 'b' ? Math.max(...w.map(Math.abs)) : K.len(w); }, r = m.v.reduce((a, q) => a + d(q), 0) / (m.v.length || 1); return move(m, q => { const l = d(q); if (l < 1e-9) return q; const w = K.sub(q, c), t = w.map((x, i) => p.to === 'c' && i === 2 ? x : x * r / l); return K.mix(q, K.add(c, t), p.f); }); } },
   smooth: { name: 'Smooth', icon: 'relax', group: 'Deform', init: () => ({ f: .5, n: 5, keep: false }), fields: [N('f', 'Factor', .005, { min: 0, max: 1 }), N('n', 'Repeat', .05, int(1, 50)), B('keep', 'Keep volume')], run(m, p) { const s = new Set(all(m)); if (!p.keep) return K.smoothVerts(m, s, p.f, p.n); for (let i = 0; i < p.n; i++) m = K.smoothVerts(K.smoothVerts(m, s, p.f, 1), s, -p.f / (1 - .1 * p.f), 1); return m; } }
 };
-Object.assign(TYPES, MORE({ N, C, B, AXIS, int, spanOf, move, rnd, tooBig, noise, hash, project, via }));
+Object.assign(TYPES, MORE({ N, C, B, AXIS, int, spanOf, move, rnd, tooBig, noise, hash, project, via }), NEW({ N, C, B, AXIS, int, spanOf, move, rnd, tooBig, via, lineOf, need }));
 export const makeMod = (type, id, mesh) => { const d = spanOf(mesh).d; return { id, type, on: true, open: true, ...TYPES[type].init(Math.max(...d.filter(Number.isFinite), 0) || 2) }; };
 // Mirror planes the edit tools should respect, as bits.
 export const clipOf = o => (o.mods || []).reduce((b, m) => m.type === 'mirror' && m.on && m.clip ? b | 1 << m.axis : b, 0);

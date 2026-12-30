@@ -13,7 +13,7 @@ export function makeCursor(c) {
     const d = c.doc, o = c.active(); if (!o) return []; const n = d.sel?.set.size || 0;
     if (d.mode === 'edit') { if (!n) return [];
       if (d.sel.mode === 'v') return n === 1 ? ['extrude', ['vslide', 'Slide'], ['vbevel', 'Bevel'], ['rip', 'Rip'], 'vdis', 'verts'] : n === 2 ? ['connect', ['fill', 'Fill'], 'vmerge', ['vslide', 'Slide'], ['vbevel', 'Bevel'], 'verts'] : [['fill', 'Fill'], 'vmerge', 'connect', 'extrude', ['vbevel', 'Bevel'], 'verts'];
-      if (d.sel.mode === 'e') return n === 1 ? ['extrude', 'bevel', 'loopcut', ['slide', 'Slide'], ['esplit', 'Split'], 'edges'] : ['bevel', 'extrude', 'bridge', ['fill', 'Fill'], ['esplit', 'Split'], 'edges'];
+      if (d.sel.mode === 'e') return n === 1 ? ['extrude', 'bevel', 'loopcut', ['slide', 'Slide'], 'crease', ['esplit', 'Split'], 'edges'] : ['bevel', 'extrude', 'crease', 'bridge', ['fill', 'Fill'], ['esplit', 'Split'], 'edges'];
       return n === 2 ? ['extrude', 'inset', 'bridge', 'sub', ['bevel', 'Bevel'], 'faces'] : ['extrude', 'inset', 'bevel', 'sub', ['fatten', 'Fatten'], 'faces']; }
     if (d.mode === 'curve') return d.bsel?.size ? ['curveExtrude', 'curveSub', 'curveHandle', 'curveShut', 'delPoint'] : [];
     if (d.mode === 'bones') return d.bsel?.size ? ['boneExtrude', 'boneSplit', 'boneMirror', 'delBone'] : []; if (d.mode === 'pose') return d.bsel?.size ? ['key', 'poseReset', 'poseCopy', 'poseFlip'] : [];
@@ -35,9 +35,9 @@ export function makeCursor(c) {
   }
   // p is the screen place of the selection, or null while something else needs the space.
   function at(p, busy) {
-    if (!p || busy || !build() || p[0] < free.x || p[0] > free.x + free.w || p[1] < free.t || p[1] > c.H - free.b || free.w < 220) { strip.classList.add('away'); place = ''; return; }
-    const pad = Math.max($('tools').offsetWidth, $('mods').offsetWidth) + 16, room = free.w - pad * 2; strip.style.maxWidth = Math.round(Math.max(170, room)) + 'px'; const w = Math.min(size[0], Math.max(170, room)), h = size[1], q = $('op'), foot = c.H - free.b - 10 - h - (q.hidden ? 0 : q.offsetHeight + 8);
-    const low = floorOf(); let y = p[1] + 122; if (low !== null && low + 14 > y && low - p[1] < 420) y = Math.min(low + 14, Math.max(foot, y)); if (y > foot) { const up = p[1] - 176 - h; y = up > free.t + 66 ? up : foot; } const mid = clamp(p[0], free.x + pad + w / 2, Math.max(free.x + pad + w / 2, free.x + free.w - pad - w / 2)); const t = `translate(${Math.round(mid - w / 2)}px,${Math.round(y)}px)`;
+    if (!p || busy || !build() || p[0] < c.pane.x || p[0] > c.pane.x + c.pane.w || p[1] < c.pane.t || p[1] > c.H - c.pane.b || free.w < 220) { strip.classList.add('away'); place = ''; return; }
+    const pad = Math.max($('tools').offsetWidth, $('mods').offsetWidth) + 16, room = free.w - pad * 2; strip.style.maxWidth = Math.round(Math.max(170, room)) + 'px'; const w = Math.min(size[0], Math.max(170, room)), h = size[1], q = $('op'), foot = c.H - Math.max(c.H - c.pane.t - c.pane.b < 220 ? 0 : c.pane.b, free.b + (q.hidden ? 0 : q.offsetHeight + 8)) - 10 - h;
+    const low = floorOf(); let y = p[1] + 122; if (low !== null && low + 14 > y && low - p[1] < 420) y = Math.min(low + 14, Math.max(foot, y)); if (y > foot) { const up = p[1] - 176 - h; y = up > c.pane.t + (c.pane.t > free.t ? 4 : 66) ? up : foot; } const mid = clamp(p[0], free.x + pad + w / 2, Math.max(free.x + pad + w / 2, free.x + free.w - pad - w / 2)); const t = `translate(${Math.round(mid - w / 2)}px,${Math.round(y)}px)`;
     // For a moment after it lands, taps go through to the model, so the second tap of a double tap never presses a button.
     if (t !== place) { place = strip.style.transform = t; strip.style.pointerEvents = 'none'; clearTimeout(rest); rest = setTimeout(() => { strip.style.pointerEvents = ''; }, 380); }
     strip.classList.remove('away');

@@ -13,10 +13,10 @@ export const setUV = (m, map) => ({ ...m, f: m.f.map((p, i) => map.has(i) ? keep
 export const dropUV = m => ({ ...m, f: m.f.map(p => p.uv ? keep(p, null) : p) });
 
 /* ---------- seams ---------- */
-export function seams(m) { const s = new Set(); for (const p of m.f) if (p.sm) p.sm.forEach((x, i) => { if (x) s.add(ekey(p[i], p[(i + 1) % p.length])); }); return s; }
+export function seams(m) { const s = new Set(); for (const p of m.f) if (p.sm) p.sm.forEach((x, i) => { if (x & 1) s.add(ekey(p[i], p[(i + 1) % p.length])); }); return s; }
 export function markSeams(m, edges, on) {
   const em = edgeMap(m), hit = new Set(); for (const k of edges) for (const fi of em.get(k) || []) hit.add(fi); if (!hit.size) return null;
-  return { ...m, f: m.f.map((p, fi) => { if (!hit.has(fi)) return p; const sm = p.map((a, i) => edges.has(ekey(a, p[(i + 1) % p.length])) ? +on : p.sm?.[i] || 0); return keep(p, p.uv, sm); }) };
+  return { ...m, f: m.f.map((p, fi) => { if (!hit.has(fi)) return p; const sm = p.map((a, i) => edges.has(ekey(a, p[(i + 1) % p.length])) ? (p.sm?.[i] || 0) & ~1 | +on : p.sm?.[i] || 0); return keep(p, p.uv, sm); }) };
 }
 
 /* ---------- charts ---------- */
