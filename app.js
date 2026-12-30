@@ -23,6 +23,7 @@ import * as VT from './vert.js';
 import { makeViews } from './views.js';
 import { makePenButtons, PARTS, DRAGS } from './penbtn.js';
 import { makeCursor } from './cursor.js';
+import { makeKnife } from './knife.js';
 import { makeRig, WEIGHTS } from './rigui.js';
 import { makeCurves } from './curveui.js';
 import { useFill, walk, valid as goodCurve } from './curve.js';
@@ -129,8 +130,8 @@ function commit(next, label, raw) { // one undoable step
   if (!next || next === doc) return false; next = unveil(tidy(doc, next)); if (!raw) next = autoKey(doc, next);
   undoStack.push(doc); trim(); redoStack = []; op = null; doc = next; changed(); if (label) toast(label); return true;
 }
-function undo() { if (/knife|curveDraw/.test(op?.type) && op.phase === 'armed') { op = null; } if (op && op.phase !== 'done') return cancelOp(); if (!undoStack.length) return toast('Nothing to undo'); redoStack.push(doc); doc = undoStack.pop(); op = null; changed(); toast('Undo'); }
-function redo() { if (op && op.phase !== 'done') return; if (!redoStack.length) return toast('Nothing to redo'); undoStack.push(doc); doc = redoStack.pop(); op = null; changed(); toast('Redo'); }
+function undo() { if (op?.type === 'knife') { if (knife.back()) return; knife.leave(); op = null; } if (op?.type === 'curveDraw' && op.phase === 'armed') { op = null; } if (op && op.phase !== 'done') return cancelOp(); if (!undoStack.length) return toast('Nothing to undo'); redoStack.push(doc); doc = undoStack.pop(); op = null; changed(); toast('Undo'); }
+function redo() { if (op?.type === 'knife' && knife.again()) return; if (op && op.phase !== 'done') return; if (!redoStack.length) return toast('Nothing to redo'); undoStack.push(doc); doc = redoStack.pop(); op = null; changed(); toast('Redo'); }
 // Run a mesh function on the object being edited.
 function meshEdit(fn, label) {
   settle(); const o = active(); if (!o) return; const r = fn(o.mesh, doc.sel); if (!r) return toast('Nothing to ' + label.toLowerCase());
@@ -205,8 +206,8 @@ class Lines extends T.Mesh {
 }
 const dotMat = new T.ShaderMaterial({
   uniforms: { dpr }, transparent: true, depthWrite: false,
-  vertexShader: 'attribute vec3 color;attribute float size;uniform float dpr;varying vec3 c;void main(){c=color;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_Position.z-=.0003*gl_Position.w;gl_PointSize=size*dpr;}',
-  fragmentShader: 'varying vec3 c;void main(){float d=length(gl_PointCoord-.5);if(d>.5)discard;gl_FragColor=vec4(d>.36?vec3(.07):c,1.);}'
+  vertexShader: 'attribute vec3 color;attribute float size;uniform float dpr;varying vec3 c;varying float big;void main(){c=color;big=step(13.,size);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_Position.z-=.0003*gl_Position.w;gl_PointSize=size*dpr;}',
+  fragmentShader: 'varying vec3 c;varying float big;void main(){float d=length(gl_PointCoord-.5);if(d>.5)discard;vec3 rim=c.b>.9?vec3(1.,.5,.12):vec3(1.);gl_FragColor=vec4(big>.5?(d>.42?vec3(.07):d>.29?rim:c):(d>.36?vec3(.07):c),1.);}'
 });
 const outlineMat = new T.ShaderMaterial({
   uniforms: { res, col: { value: new T.Color() } }, side: T.DoubleSide,
@@ -345,12 +346,13 @@ function syncScene() {
   const o = active(); cage.group.visible = doc.mode === 'edit' && !!o;
   if (cage.group.visible) {
     cage.group.matrix.copy(matrixOf(o)); cage.group.matrixWorldNeedsUpdate = true;
-    if (cage.mesh !== o.mesh || cage.sel !== doc.sel || cage.pale !== (wires === 2)) { cage.mesh = o.mesh; cage.sel = doc.sel; cage.pale = wires === 2; cage.thin.material = cage.pale ? paleMat : thinMat; buildCage(o.mesh, doc.sel); }
+    if (cage.mesh !== o.mesh || cage.sel !== doc.sel || cage.pale !== (wires === 2) || cage.knife !== (op?.type === 'knife')) { cage.knife = op?.type === 'knife'; cage.mesh = o.mesh; cage.sel = doc.sel; cage.pale = wires === 2; cage.thin.material = cage.pale ? paleMat : thinMat; buildCage(o.mesh, doc.sel); }
     for (const l of [cage.edges, cage.seam, cage.crease, cage.hot, cage.thinHot, cage.thin]) l.material.depthTest = !mods.xray; dotMat.depthTest = !mods.xray; cage.faces.material.depthTest = !mods.xray;
   }
 }
 const V0 = m => visible(m);
 function buildCage(m, sel) {
+  if (cage.knife) sel = { mode: 'e', set: new Set() }; // only the cuts light up while the knife is out
   { const a = [], b = [], c = []; if (m.f.some(f => f.sm)) for (const k of U.seams(V0(m))) { const [i, j] = K.everts(k); if (a.length > 9e4) break; a.push(...m.v[i]); b.push(...m.v[j]); c.push(.95, .2, .22); } cage.seam.set(a, b, c, c); }
   { const a = [], b = [], c = []; if (m.f.some(f => f.sm)) for (const [k, w] of K.creases(V0(m))) { const [i, j] = K.everts(k); if (a.length > 9e4) break; a.push(...m.v[i]); b.push(...m.v[j]); c.push(.3 + .6 * w, .25 * w + .12, .35 + .65 * w); } cage.crease.set(a, b, c, c); }
   const V = visible(m), shut = buried(m), big = K.edgeMap(V).size > HEAVY; cage.thin.visible = big; cage.edges.visible = !big; if (big) return bigCage(m, sel); cage.big = null; cage.thinHot.visible = false; cage.f = null;
@@ -360,9 +362,9 @@ function buildCage(m, sel) {
     if (se.has(K.ekey(i, j))) { A.push(...m.v[i]); B.push(...m.v[j]); C.push(...HOT); }
     else { a.push(...m.v[i]); b.push(...m.v[j]); const g = sel.mode === 'v'; ca.push(...(g && sv.has(i) ? HOT : COLD)); cb.push(...(g && sv.has(j) ? HOT : COLD)); }
   }
-  cage.edges.set(a, b, ca, cb); cage.hot.set(A, B, C, C);
+  cage.edges.set(a, b, ca, cb); cage.hot.set(A, B, C, C); if (cage.knife) { const p = []; m.v.forEach((q, i) => shut?.[i] || p.push(...q)); setDots(p, p.map(() => .8), Array(p.length / 3).fill(7)); cage.faces.visible = false; return; }
   const p = [], c = [], z = [], add = (q, hot, s) => { p.push(...q); c.push(...(hot ? HOT : [.12, .12, .14])); z.push(s); };
-  if (sel.mode === 'v') m.v.forEach((q, i) => shut?.[i] || add(q, sv.has(i), sv.has(i) ? 11 : 8)); else if (sel.mode === 'f') m.f.forEach((f, i) => f.hd || add(K.faceCenter(m, f), sel.set.has(i), 6));
+  if (sel.mode === 'v') { const last = lastOf(sel.set), s = sv.size > 300 ? 11 : 15; m.v.forEach((q, i) => { if (shut?.[i] || sv.has(i)) return; add(q, false, 8); }); for (const i of sv) if (!shut?.[i]) { p.push(...m.v[i]); c.push(...(i === last ? [1, 1, 1] : HOT)); z.push(s); } } else if (sel.mode === 'f') m.f.forEach((f, i) => f.hd || add(K.faceCenter(m, f), sel.set.has(i), 6));
   setDots(p, c, z); const q = []; for (const fi of K.selFaces(m, sel)) for (const t of K.triangulate(m, m.f[fi])) for (const i of t) q.push(...m.v[i]);
   cage.faces.geometry.dispose(); cage.faces.geometry = new T.BufferGeometry(); cage.faces.geometry.setAttribute('position', new T.Float32BufferAttribute(q, 3)); cage.faces.visible = q.length > 0;
 }
@@ -382,7 +384,7 @@ function bigCage(m, sel) {
     drop(cage.faces); cage.faces.geometry = indexed(Uint32Array.from(q)); cage.faces.visible = q.length > 0; c.dots = sel.mode === 'v' ? [...sel.set] : [];
   }
   cage.thinHot.visible = !c.hot; if (c.hot) { const A = [], B = [], C = []; for (const k of c.hot) { const [a, b] = K.everts(k); A.push(...m.v[a]); B.push(...m.v[b]); C.push(1, .56, .2); } cage.hot.set(A, B, C, C); } else cage.hot.visible = false;
-  if (c.dots.length <= 20000) { const p = []; for (const i of c.dots) p.push(...m.v[i]); setDots(p, c.dots.flatMap(() => [1, .56, .2]), c.dots.map(() => c.dots.length > 400 ? 5 : 10)); } else cage.dots.visible = false;
+  if (c.dots.length <= 20000) { const p = []; for (const i of c.dots) p.push(...m.v[i]); setDots(p, c.dots.flatMap((_, i) => c.dots.length <= 300 && i === c.dots.length - 1 ? [1, 1, 1] : [1, .56, .2]), c.dots.map(() => c.dots.length > 2000 ? 5 : c.dots.length > 300 ? 9 : 15)); } else cage.dots.visible = false;
 }
 
 /* ================= drawing ================= */
@@ -463,10 +465,10 @@ function overlay(main) {
   const g = octx; handles = [];
   if (main && rect) { g.fillStyle = '#ffffff14'; g.strokeStyle = '#eeece7'; g.setLineDash([6, 5]); g.lineWidth = 1.5; const r = [Math.min(rect[0], rect[2]), Math.min(rect[1], rect[3]), Math.abs(rect[2] - rect[0]), Math.abs(rect[3] - rect[1])]; g.fillRect(...r); g.strokeRect(...r); g.setLineDash([]); }
   if (main && lasso) { g.beginPath(); lasso.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.closePath(); g.fillStyle = '#ffffff14'; g.fill(); g.strokeStyle = '#eeece7'; g.lineWidth = 1.5; g.setLineDash([6, 5]); g.stroke(); g.setLineDash([]); }
-  if (main && hover) { if (hover.pts) { g.beginPath(); hover.pts.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); if (hover.pts.length > 2) g.closePath(); g.strokeStyle = '#ffd447'; g.lineWidth = 3; g.stroke(); if (hover.pts.length === 1) disc(g, hover.pts[0], 8, null, '#ffd447'); } if (hover.pen) disc(g, [hover.x, hover.y], 3, '#ffd447'); }
+  if (main && hover) { if (hover.pts) { g.beginPath(); hover.pts.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); if (hover.pts.length > 2) g.closePath(); g.strokeStyle = '#ffd447'; g.lineWidth = 3; g.stroke(); if (hover.pts.length === 1) { const q = hover.pts[0], r = hover.press ? 28 : 12; disc(g, q, r + 2, null, '#17181a'); disc(g, q, r, null, '#ffd447'); if (hover.press) disc(g, q, 12, null, '#ffd447'); } } if (hover.pen) disc(g, [hover.x, hover.y], 3, '#ffd447'); }
   if (rig) rig.overlay(g); if (cv) cv.overlay(g);
   if (brushy()) { if (main && brushAt) { const paint = doc.mode === 'paint', r = paint ? /fill|pick/.test(paintKind()) ? 12 : stroke?.pr || PC.r : doc.mode === 'weight' ? /pick|grad/.test(rig.WC.brush) ? 12 : rig.WC.r : doc.mode === 'vcol' ? /fill|pick/.test(vpaint.VC.brush) ? 12 : vpaint.VC.r : SC.r, c = paint || doc.mode === 'vcol' ? PC.color : mods.inv ? '#7fb4ff' : '#ffd447'; g.lineWidth = 3; g.strokeStyle = '#17181a88'; g.beginPath(); g.arc(brushAt.x, brushAt.y, r, 0, 7); g.stroke(); disc(g, [brushAt.x, brushAt.y], r, null, c); disc(g, [brushAt.x, brushAt.y], 2.5, c); if (brushAt.still) { brushAt = null; } } return; }
-  marks(g); const live = op && op.phase !== 'done';
+  if (op?.type === 'knife') { knife.overlay(g, main, line, disc, gl, DPR); return; } marks(g); const live = op && op.phase !== 'done';
   if (live && op.info) {
     const P = op.info.P, a = axisVec(op, op.p.axis);
     if (a && op.def.axes) line(g, proj(K.mad(P, a, -view.dist * .7)), proj(K.mad(P, a, view.dist * .7)), AXC[op.p.axis] || '#ffd447', 1.5);
@@ -717,13 +719,7 @@ const OPS = {
   gridFill: { name: 'Grid fill', edit: true, instant: true, init: () => { const n = PL.ringOf(active().mesh, doc.sel)?.length || 4; return { span: Math.max(1, Math.round(n / 4)), turn: 0 }; }, fields: [F('span', 'Span', .05, { min: 1, max: 200, int: true }), F('turn', 'Turn', .05, { int: true })], main: 'span', run: o => editMesh(o, (m, s) => { const r = PL.ringOf(m, s); return r && PL.gridFill(m, r, o.p.span, o.p.turn); }) },
   curveExtrude: { name: 'Extrude', axes: 'xyz', init: () => ({ d: [0, 0, 0], axis: null }), fields: vec, main: 'd', solve: freeMove, read: p => p.d.map(n2).join('  '), run: o => cv.extrude(o.base, o.p.d) },
   curveDraw: { name: 'Draw curve', draw: true, init: () => ({}), fields: [], hint: 'Draw a line with the pen or a finger. It lands on what is under it', solve(o, dx, dy) { if (o.from_ !== o.start) { o.from_ = o.start; o.S = null; cv.drawTo(o, ...o.start); } cv.drawTo(o, o.start[0] + dx, o.start[1] + dy); }, run: o => cv.addDrawn(o) },
-  knife: { name: 'Knife', edit: true, draw: true, init: () => ({ through: knifeThrough }), fields: [F('through', 'Cut through', 0, { bool: true })], armedFields: true, hint: 'Draw a line across the mesh',
-    solve(o, dx, dy) { const a = o.start; let l = Math.hypot(dx, dy), t = Math.atan2(dy, dx); if (mods.snap) t = Math.round(t / (Math.PI / 12)) * Math.PI / 12; o.cut = [a, [a[0] + Math.cos(t) * l, a[1] + Math.sin(t) * l]]; },
-    run(o) {
-      const [a, b] = o.cut || [[0, 0], [0, 0]], l2 = (b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2; if (l2 < 16) return o.base; const A = rayAt(...a), B = rayAt(...b), n = K.norm(K.cross(A.d, K.sub(K.mad(B.o, B.d, view.dist), A.o))), M = matrixOf(active(o.base)), P = apply(M, [0, 0, 0]);
-      const ln = [0, 1, 2].map(i => K.dot(n, K.sub(apply(M, [0, 1, 2].map(j => +(j === i))), P))), d = K.dot(n, A.o) - K.dot(n, P); knifeThrough = o.p.through;
-      return editMesh(o, m => K.slice(m, ln, d, o.p.through || mods.xray ? new Set(m.f.keys()) : facing(m, M), p => { const s = proj(apply(M, p)), t = ((s[0] - a[0]) * (b[0] - a[0]) + (s[1] - a[1]) * (b[1] - a[1])) / l2; return t > -.01 && t < 1.01; }));
-    } },
+  knife: { name: 'Knife', edit: true, draw: true, init: () => knife.opt, armedFields: true, hint: 'Tap from point to point, or drag a line', fields: [F('through', 'Cut through', 0, { bool: true }), F('mid', 'Midpoints', 0, { bool: true })], run: o => o.base },
   slide: { name: 'Edge slide', edit: true, need: 'e', init: () => ({ t: 0, even: false }), fields: [F('t', 'Slide', .01, { min: -1, max: 1 }), F('even', 'Even', 0, { bool: true })], main: 't', read: p => n2(p.t),
     solve(o, dx, dy) {
       const a = active(o.base), M = matrixOf(a), v = a.mesh.v, R = slideRails(o); if (!o.lead) { let best = Infinity; for (const [i, r] of R) { const s = proj(apply(M, v[i])), d = Math.hypot(s[0] - o.start[0], s[1] - o.start[1]); if (d < best) { best = d; o.lead = r.map(q => { if (!q) return null; const e = proj(apply(M, K.add(v[i], q))); return [e[0] - s[0], e[1] - s[1]]; }); } } }
@@ -739,7 +735,7 @@ const OPS = {
     run: o => editMesh(o, m => K.loopCut(m, o.p.edge, o.p.cuts, o.p.slide)) }
 };
 const slideRails = o => o.rails ||= MT.slideRails(active(o.base).mesh, K.selEdges(active(o.base).mesh, o.base.sel));
-let lastSeg = 1, knifeThrough = false, ripFill = false;
+let lastSeg = 1, ripFill = false;
 // Cuts each selected object in half and lets a Mirror modifier with clipping make the other side.
 function autoMirror(o) {
   const d = o.base, ax = 'xyz'.indexOf(o.p.axis || 'x'), ids = new Set(d.mode === 'object' ? pickedObjs(d).map(q => q.id) : [d.active]); o.ids ||= new Map(); let hit = false; const moved = new Map();
@@ -756,7 +752,12 @@ function facing(m, M) {
   const Mi = M.clone().invert(), o = new Set(), eye = view.ortho ? null : apply(Mi, K.mad(view.t, basis().back, view.dist)), bd = applyDir(Mi, basis().back), flip = M.determinant() < 0 ? -1 : 1, heavy = m.f.length > 60000;
   m.f.forEach((f, i) => { const c = K.faceCenter(m, f), v = eye ? K.sub(eye, c) : K.mul(bd, view.dist * 4), l = K.len(v), d = K.mul(v, 1 / l); if (K.dot(K.faceNormal(m, f), d) * flip <= 1e-4) return; if (f.hd) return; if (heavy || !rayMesh(visible(m), K.mad(c, d, l * .002), d, l, true)) o.add(i); }); return o;
 }
-const settle = () => { if (op && op.phase !== 'done') cancelOp(); };
+const settle = () => { if (op && op.phase !== 'done') op.type === 'knife' ? knifeDone() : cancelOp(); };
+// Leaving the knife any way but Cancel keeps the cuts, as one undoable step.
+function knifeDone() {
+  const n = knife.count, r = knife.result(); knife.leave(); op = null; const a = active(); if (!r) { changed(); syncTools(); if (n) toast('Those cuts end inside a face, so nothing was cut'); return; }
+  commit({ ...withObj(doc, a.id, { mesh: U.inherit(a.mesh, r.mesh) }), sel: r.sel }, n === 1 ? 'Cut' : n + ' cuts made'); syncTools();
+}
 function startOp(type, { axis, hover } = {}) {
   if (timeline?.playing) timeline.play(false); settle(); if (doc.mode === 'bones' && type === 'extrude') type = 'boneExtrude'; if (doc.mode === 'curve' && type === 'extrude') type = 'curveExtrude'; if (boney() && !(doc.mode === 'curve' ? /^(move|rotate|scale|curve)/ : /^(move|rotate|scale|bone)/).test(type)) return null; if (/^curve/.test(type) && doc.mode !== 'curve') return null; if (brushy() || (OPS[type].edit && doc.mode !== 'edit')) return null; if (type === 'extrude' && !K.selFaces(active().mesh, doc.sel).size) type = 'extrudeOpen';
   const def = OPS[type]; const free_ = type === 'loopcut' || def.draw; if (!free_ && !needSel()) return null; const info = type === 'loopcut' ? null : def.draw ? { P: view.t } : selInfo(doc, type); if (!info && type !== 'loopcut') { toast('Select something first'); return null; }
@@ -765,6 +766,7 @@ function startOp(type, { axis, hover } = {}) {
   if (info) { info.px = perPx(info.P); info.view = basis().back; }
   op = { type, def, piv: pivot, base: doc, p: def.init(), info, phase: 'armed', raw: [0, 0], typed: '' }; if (axis !== undefined) op.p.axis = axis;
   if (mods.prop && doc.mode === 'edit' && ['move', 'rotate', 'scale'].includes(type)) op.p.radius = propRadius;
+  if (type === 'knife') { knife.enter(); changed(); }
   lastTool = type; if (['move', 'rotate', 'scale'].includes(type)) gizmoKind = type; if (def.instant) { op.phase = 'drag'; finishOp(); if (doc === op.base) { op = null; refresh(); toast(type === 'esplit' ? 'Those edges are already open' : 'Nothing to change there'); return null; } if (type === 'esplit') toast('Split. One side is selected, drag it away'); if (type === 'autoMirror') toast('Mirrored. Edit one half and the other follows'); return op; } if (hover && !free_) { op.hover = true; dragStart(mouse.x, mouse.y); }
   syncOp(); syncTools(); draw(); return op;
 }
@@ -776,11 +778,11 @@ let rerunQueued = false;
 function rerun() { // at most one mesh rebuild per frame
   if (rerunQueued) return; rerunQueued = true; requestAnimationFrame(() => { rerunQueued = false; if (op) runNow(); });
 }
-function runNow() { if (op.type === 'loopcut' && op.p.edge === null) return; { const was = active(), next = op.def.run(op), o = next.objs.find(q => q.id === next.active), q = was && o && was.id === o.id ? adopt(was.mesh, o.mesh) : null; doc = q && q !== o.mesh ? withObj(next, o.id, { mesh: q }) : next; if (op.phase === 'done' && doc !== op.base) doc = autoKey(op.base, tidy(op.base, doc)); } if (op.p.radius) propRadius = op.p.radius; changed(); }
+function runNow() { if (op.type === 'knife') return; if (op.type === 'loopcut' && op.p.edge === null) return; { const was = active(), next = op.def.run(op), o = next.objs.find(q => q.id === next.active), q = was && o && was.id === o.id ? adopt(was.mesh, o.mesh) : null; doc = q && q !== o.mesh ? withObj(next, o.id, { mesh: q }) : next; if (op.phase === 'done' && doc !== op.base) doc = autoKey(op.base, tidy(op.base, doc)); } if (op.p.radius) propRadius = op.p.radius; changed(); }
 function finishOp() {
-  if (!op || op.phase === 'done') return; if (op.phase === 'armed') return cancelOp(); op.phase = 'done'; runNow(); op.hover = false; const knife = op.type === 'knife'; if (doc !== op.base && !(knife && doc.sel.set.size === 0)) { undoStack.push(op.base); redoStack = []; } else doc = op.base; preview.visible = false; changed(); syncTools(); if (knife) startOp('knife'); if (op?.type === 'curveDraw') startOp('curveDraw');
+  if (!op || op.phase === 'done') return; if (op.type === 'knife') return knifeDone(); if (op.phase === 'armed') return cancelOp(); op.phase = 'done'; runNow(); op.hover = false; if (doc !== op.base) { undoStack.push(op.base); redoStack = []; } else doc = op.base; preview.visible = false; changed(); syncTools(); if (op?.type === 'curveDraw') startOp('curveDraw');
 }
-function cancelOp() { if (!op) return; if (op.phase !== 'done') doc = op.base; op = null; preview.visible = false; changed(); syncTools(); }
+function cancelOp() { if (!op) return; if (op.type === 'knife') knife.leave(); if (op.phase !== 'done') doc = op.base; op = null; preview.visible = false; changed(); syncTools(); }
 function setAxis(k) {
   if (!op) return; const free = op.def.free || null; const next = op.p.axis === k && k !== 'n' ? (op.type === 'extrude' ? 'n' : free) : k;
   if (op.p.d && op.phase !== 'drag') { const l = K.len(op.p.d), v = AXES[next]; if (v) op.p.d = K.mul(v, l * (K.dot(op.p.d, v) < 0 ? -1 : 1)); }
@@ -803,9 +805,9 @@ const ptr = new Map(), mouse = { x: 0, y: 0 }; let penNow = 0, G = null, penAt =
 let region = null; const setRegion = r => { region = r; gl.classList.toggle('aim', !!r); if (r) toast(r.say); };
 const pb = makePenButtons({ gl, store, brushy: () => brushy(), quiet: () => !$('sheet').hidden || !$('help').hidden, run: (k, x, y) => TAPS[k]?.[1](x, y) });
 const penCfg = { drag: 'box', always: false }; try { Object.assign(penCfg, JSON.parse(store.get('pen'))); } catch { /* defaults */ }
-const gone = () => { if (G) clearTimeout(G.hold); rect = lasso = null; };
+const gone = () => { if (hover?.press) hover = null; if (G) clearTimeout(G.hold); rect = lasso = null; };
 // A pen wins over any hand already resting on the glass.
-function dropTouches() { if (!G) return; const k = G.kind; if (k === 'sculpt') strokeEnd(true); gone(); ptr.clear(); G = null; if ((k === 'op' || k === 'gizmo') && op && op.phase !== 'done') { doc = op.base; if (k === 'op') { op.phase = 'armed'; op.p = { ...op.p, ...op.def.init(), axis: op.p.axis }; changed(); } else cancelOp(); } if (k === 'loop' && op) { op.p.edge = null; preview.visible = false; } if (k === 'pie') closePops(); }
+function dropTouches() { if (!G) return; const k = G.kind; if (k === 'sculpt') strokeEnd(true); if (k === 'knife') knife.drop(); gone(); ptr.clear(); G = null; if ((k === 'op' || k === 'gizmo') && op && op.phase !== 'done') { doc = op.base; if (k === 'op') { op.phase = 'armed'; op.p = { ...op.p, ...op.def.init(), axis: op.p.axis }; changed(); } else cancelOp(); } if (k === 'loop' && op) { op.p.edge = null; preview.visible = false; } if (k === 'pie') closePops(); }
 let hoverAt = 0, hoverCost = 0, cursor = null, views = { each: fn => fn(0, true, null), all() {}, many: false };
 const MODN = { v: 'vertex', e: 'edge', f: 'face' }, AXN = { x: ' X', y: ' Y', z: ' Z', n: '', view: '' };
 // What pressing here would do, as an icon and a word or two.
@@ -814,7 +816,7 @@ let lastTool = null; const brushSet = () => doc.mode === 'sculpt' ? [Object.keys
 const nextBrush = d => () => { const s = brushSet(); if (!s) return toast('Brushes are in Sculpt and the paint modes'); const l = s[0].filter(k => k !== 'stamp'), i = l.indexOf(s[1]); s[2](l[(i + d + l.length) % l.length]); syncTools(); syncOp(); const t = brushSet(); toast(({ sculpt: BRUSHES, paint: PAINTS, vcol: VPAINTS, weight: WEIGHTS })[doc.mode][t[1]].name); draw(); };
 // What a click with a pen button can do: [name, action].
 const TAPS = {
-  pie: ['Pie menu', (x, y) => { if (op && op.phase !== 'done') return cancelOp(); aimPie(x, y, 'pen'); openPie(x, y); }], select: ['Select', (x, y) => tap(x, y, 'pen', false, performance.now())], undo: ['Undo', () => undo()], redo: ['Redo', () => redo()],
+  pie: ['Pie menu', (x, y) => { if (op?.type === 'knife') return knife.chain ? knife.end() : knifeDone(); if (op && op.phase !== 'done') return cancelOp(); aimPie(x, y, 'pen'); openPie(x, y); }], select: ['Select', (x, y) => tap(x, y, 'pen', false, performance.now())], undo: ['Undo', () => undo()], redo: ['Redo', () => redo()],
   mode: ['Object or Edit mode', () => setMode(doc.mode !== 'object' ? 'object' : active()?.rig ? 'bones' : 'edit')], hide: ['Hide', () => parts.hide(false)], reveal: ['Show hidden parts', () => parts.reveal()], sculpt: ['Sculpt mode on or off', () => setMode(doc.mode === 'sculpt' ? 'object' : 'sculpt')], selmode: ['Vertex, edge, face', () => { if (doc.mode !== 'edit') return toast('Works in Edit mode'); const m = { v: 'e', e: 'f', f: 'v' }[doc.sel.mode]; setSelMode(m); toast({ v: 'Vertices', e: 'Edges', f: 'Faces' }[m]); }],
   again: ['Last tool again', () => lastTool ? startOp(lastTool) : toast('No tool used yet')], move: ['Move', tool('move')], rotate: ['Rotate', tool('rotate')], scale: ['Scale', tool('scale')], extrude: ['Extrude', tool('extrude')], loopcut: ['Loop cut', tool('loopcut')], bevel: ['Bevel', tool('bevel')], knife: ['Knife', tool('knife')],
   axis: ['Next axis, while a tool runs', () => op && op.def.axes ? setAxis({ x: 'y', y: 'z', z: null }[op.p.axis] === undefined ? 'x' : { x: 'y', y: 'z', z: 'z' }[op.p.axis]) : toast('Start Move, Rotate or Scale first')], del: ['Delete', () => brushy() ? 0 : doc.mode === 'edit' ? remove(doc.sel.mode) : boney() ? part().remove?.() : remove()], dup: ['Duplicate', () => duplicateSel()], all: ['Select all or none', () => selectAll()], invert: ['Invert selection', () => invert()],
@@ -833,17 +835,18 @@ function tell(x, y, how, hit) { const h = aimAt(x, y, how, hit); gl.style.cursor
 function penHover(x, y, how = 'pen') { // show what the tip would pick before it lands
   if (performance.now() - hoverAt < 40 + hoverCost * 3) return; hoverAt = performance.now(); const t0 = hoverAt; hoverNow(x, y, how); hoverCost = performance.now() - t0; }
 function hoverNow(x, y, how) {
+  if (op?.type === 'knife') { hover = null; const h = knife.hover(x, y, how); gl.style.cursor = h.css; return cursor.say(x, y, h); }
   if (op?.type === 'loopcut' && op.phase === 'armed') { hover = null; tell(x, y, how); return previewLoop(x, y, how); }
   if (brushy()) { brushAt = { x, y }; tell(x, y, how); return draw(); }
   let hit = null; hover = { x, y, pen: how === 'pen' }; if (doc.mode === 'object' && !(op && op.phase !== 'done') && !hitHandle(x, y, how)) hit = pickObj(x, y, how); const o = active(); if (boney() && !(op && op.phase !== 'done') && !hitHandle(x, y, how)) { const l = part().line(x, y, how); if (l) hover.pts = l; } if (doc.mode === 'edit' && o && !(op && op.phase !== 'done') && !hitHandle(x, y, how)) { const m = o.mesh, h = hit = pickEdit(x, y, doc.sel.mode, how), M = matrixOf(o); if (h !== null) hover.pts = (doc.sel.mode === 'v' ? [h] : doc.sel.mode === 'e' ? K.everts(h) : m.f[h]).map(i => proj(apply(M, m.v[i]))); } tell(x, y, how, hit); draw();
 }
 const near = e => { if (views.many && !ptr.size && !(op && (op.hover || op.phase === 'drag')) && !stroke) views.use(views.at(e.clientX, e.clientY)); }; for (const t of ['pointerdown', 'pointermove', 'wheel']) gl.addEventListener(t, near, { capture: true, passive: true });
-const endHover = () => { cursor?.say();  if (brushAt && !stroke) { brushAt = null; draw(); } if (hover) { hover = null; draw(); } };
+const endHover = () => { cursor?.say(); if (op?.type === 'knife' && !ptr.size) knife.lift(); if (brushAt && !stroke) { brushAt = null; draw(); } if (hover) { hover = null; draw(); } };
 gl.addEventListener('pointerdown', e => {
   e.preventDefault(); closePops(); document.activeElement?.blur?.(); const real = e.pointerType === 'pen', touch = e.pointerType === 'touch', pen = real || (touch && penCfg.always), x = e.clientX, y = e.clientY;
   if (e.pointerType !== 'touch') cursor.say(); if (e.pointerType === 'mouse') hover = null; if (real) { endHover(); if (!penSeen) { penSeen = true; toast('Pen found. Fingers move the view'); } if (!G?.real) dropTouches(); }
   if (touch && (G?.real || performance.now() - penAt < 250 || (penSeen && Math.max(e.width, e.height) > 60))) return; // resting palm
-  if (e.pointerType === 'mouse') { mouse.x = x; mouse.y = y; if (op?.hover) return e.button === 2 ? cancelOp() : finishOp(); if (e.button === 2) { return op && op.phase !== 'done' ? cancelOp() : (aimPie(x, y, false), openPie(x, y)); } }
+  if (e.pointerType === 'mouse') { mouse.x = x; mouse.y = y; if (op?.hover) return e.button === 2 ? cancelOp() : finishOp(); if (e.button === 2) { if (op?.type === 'knife') return knife.chain ? knife.end() : knifeDone(); return op && op.phase !== 'done' ? cancelOp() : (aimPie(x, y, false), openPie(x, y)); } }
   try { gl.setPointerCapture(e.pointerId); } catch { /* synthetic */ }
   ptr.set(e.pointerId, { x, y }); const btnOf = real ? pb.partOf(e) : null;
   if (ptr.size === 1) {
@@ -852,17 +855,21 @@ gl.addEventListener('pointerdown', e => {
     if (region && brushy() && !G.mid && (pen || !touch || !penSeen)) { G.kind = 'region'; return; }
     if (brushy() && !G.mid) { brushAt = { x, y }; G.kind = (pen || !touch || !penSeen) && !(e.pointerType === 'mouse' && e.button) && strokeStart(x, y, pressure(e), e) ? 'sculpt' : 'orbit'; draw(); return; }
     if (G.mid) { G.kind = e.shiftKey ? 'pan' : 'orbit'; return; }
+    if (op?.type === 'knife') { if (touch && !pen && penSeen) { G.kind = 'orbit'; return; } G.kind = 'knife'; knife.down(x, y, G.touch); return; }
     if (op && op.phase === 'armed') { G.kind = op.type === 'loopcut' ? 'loop' : 'op'; if (G.kind === 'loop') previewLoop(x, y, touch); else dragStart(x, y); return; }
     const h = hitHandle(x, y, touch); if (h) { G.kind = 'handle'; G.h = h; }
+    if (doc.mode === 'edit' && G.kind === 'wait' && !(op && op.phase !== 'done') && active()?.mesh.v.length < 2e5) pressMark(x, y);
     G.hold = setTimeout(() => { if (G && G.kind !== 'pie' && !G.moved && ptr.size === 1) { G.kind = 'pie'; navigator.vibrate?.(12); aimPie(x, y, G.touch); openPie(x, y); } }, 430);
   } else if (G) {
-    G.max = Math.max(G.max, ptr.size); clearTimeout(G.hold); if (G.kind === 'pie') return;
+    G.max = Math.max(G.max, ptr.size); clearTimeout(G.hold); if (hover?.press) { hover = null; draw(); } if (G.kind === 'pie') return;
     if (G.kind === 'sculpt') { if (G.real || (performance.now() - G.began > 260 && (G.far || 0) > 34)) return; strokeEnd(true); brushAt = null; }
     if (G.kind === 'op') { if (Math.hypot(...op.raw) > 24) return; doc = op.base; op.phase = 'armed'; op.p = { ...op.def.init(), axis: op.p.axis, radius: op.p.radius }; changed(); }
-    if (G.kind === 'loop') { preview.visible = false; op.p.edge = null; }
+    if (G.kind === 'loop') { preview.visible = false; op.p.edge = null; } if (G.kind === 'knife') knife.drop();
     if (G.kind === 'gizmo') return; rect = null; G.kind = 'nav'; G.two = pinch(); draw();
   }
 });
+// While a finger or pen is down, a ring shows what lifting it would pick.
+function pressMark(x, y) { const m = active().mesh, h = pickEdit(x, y, doc.sel.mode, G.touch); if (h === null) return; const M = matrixOf(active()); hover = { x, y, press: true, pts: (doc.sel.mode === 'v' ? [h] : doc.sel.mode === 'e' ? K.everts(h) : m.f[h]).map(i => proj(apply(M, m.v[i]))) }; draw(); }
 // A drag with a pen button does what was chosen for it. An eraser in a brush mode marks from the first touch.
 function sideDrag(x, y, e, now) {
   const j = pb.get(G.part, 'drag'), b = brushy(), ink = b && (j === 'smooth' || j === 'erase'); if (now && !ink) return; pb.tell(PARTS[G.part] + ', held and dragged');
@@ -871,7 +878,7 @@ function sideDrag(x, y, e, now) {
 }
 const pinch = () => { const [a, b] = [...ptr.values()]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) }; };
 gl.addEventListener('pointermove', e => {
-  const x = e.clientX, y = e.clientY; if (e.pointerType === 'mouse') { mouse.x = x; mouse.y = y; if (op?.hover) return dragTo(x, y, e.shiftKey); if (op?.type === 'loopcut' && op.phase === 'armed' && !ptr.size) { tell(x, y, false); return previewLoop(x, y, false); } }
+  if (op?.type === 'knife') shiftDown = e.shiftKey; const x = e.clientX, y = e.clientY; if (e.pointerType === 'mouse') { mouse.x = x; mouse.y = y; if (op?.hover) return dragTo(x, y, e.shiftKey); if (op?.type === 'loopcut' && op.phase === 'armed' && !ptr.size) { tell(x, y, false); return previewLoop(x, y, false); } }
   if (e.pointerType === 'mouse' && !ptr.size) return brushy() ? (brushAt = { x, y }, tell(x, y, false), draw()) : penHover(x, y, false);
   const p = ptr.get(e.pointerId); if (e.pointerType === 'pen') { if (p) penAt = performance.now(); else if (!ptr.size) return penHover(x, y); } if (!p || !G) return; const dx = x - p.x, dy = y - p.y; p.x = x; p.y = y;
   if (G.kind === 'nav') {
@@ -881,9 +888,10 @@ gl.addEventListener('pointermove', e => {
   if (G.kind === 'pie') return pieMove(x, y);
   if (G.kind === 'sculpt') { if (!G.moved && Math.hypot(x - G.x, y - G.y) < 4) return; G.moved = true; G.far = Math.max(G.far || 0, Math.hypot(x - G.x, y - G.y)); brushAt = { x, y }; const l = e.getCoalescedEvents?.() || []; for (const c of l.length > 1 && stroke?.kind !== 'grab' && stroke?.kind !== 'stamp' ? l : [e]) if (stroke) strokeTo(c.clientX, c.clientY, pressure(e.pointerType === 'pen' ? c : e)); return; }
   if (G.kind === 'op' && op?.type === 'curveDraw') { penNow = e.pointerType === 'pen' ? pressure(e) : 0; for (const c of e.getCoalescedEvents?.() || []) dragTo(c.clientX, c.clientY); return dragTo(x, y); } if (G.kind === 'op' || G.kind === 'gizmo') return op && dragTo(x, y, e.shiftKey);
+  if (G.kind === 'knife') return knife.on && knife.move(x, y, G.touch);
   if (G.kind === 'loop') return op && previewLoop(x, y, G.touch);
   if (!G.moved && Math.hypot(x - G.x, y - G.y) > (G.touch ? 9 : 4)) { // a pen tip jitters like a finger does
-    G.moved = true; clearTimeout(G.hold);
+    G.moved = true; clearTimeout(G.hold); if (hover?.press) { hover = null; draw(); }
     if (G.kind === 'handle') { if (startOp(G.h.kind, { axis: G.h.axis === null ? null : G.h.axis })) { G.kind = 'gizmo'; dragStart(G.x, G.y); dragTo(x, y); } return; }
     if (G.kind === 'region') G.kind = region.lasso ? 'lasso' : 'box';
     if (G.kind === 'side') sideDrag(G.x, G.y, e);
@@ -899,6 +907,7 @@ function up(e, cancelled) {
   if (!ptr.delete(e.pointerId) || !G) return; if (e.pointerType === 'pen') penAt = performance.now();
   if (e.pointerId === G.id && G.kind === 'pie') { G.kind = 'done'; cancelled ? closePops() : pieUp(); }
   if (e.pointerId === G.id && (G.kind === 'op' || G.kind === 'gizmo') && op) { if (cancelled) cancelOp(); else if (Math.hypot(...op.raw) < 3) { if (G.kind === 'op') { op.phase = 'armed'; doc = op.base; changed(); } else cancelOp(); } else finishOp(); G.kind = 'done'; }
+  if (e.pointerId === G.id && G.kind === 'knife') { if (knife.on) knife.up(cancelled); G.kind = 'done'; }
   if (e.pointerId === G.id && G.kind === 'loop' && op) { if (op.p.edge !== null && !cancelled) { op.phase = 'drag'; finishOp(); } else preview.visible = false; G.kind = 'done'; }
   if (e.pointerId === G.id && G.kind === 'sculpt') { strokeEnd(cancelled); G.kind = 'done'; if (G.touch === true) brushAt = null; }
   if (ptr.size) return; const g = G, r = rect, loop = lasso; gone(); G = null; if (cancelled) return draw();
@@ -1269,7 +1278,7 @@ function buildRail() {
 function toolBtn(k, label) {
     if (act[k]) { const a = act[k], b = btn('', icon(a.i) + (label || a.n), () => { if (!a.menu) return a.go(); const l = a.menu(); if (l) openMenu(l, b); }); if (a.tog) b.dataset.tog = k; return b; }
     const b = el('button', '', icon(OPI[k]) + (label || SHORT[k] || OPS[k].name)); b.type = 'button'; b.dataset.op = k; let d = null; b.addEventListener('touchstart', e => { if (b.closest('.long') === null) e.preventDefault(); }, { passive: false }); // keeps the browser from claiming the slide
-    b.addEventListener('pointerdown', e => { e.preventDefault(); closePops(); const same = op && op.phase === 'armed' && b.classList.contains('on'); if (same) return cancelOp(); try { b.setPointerCapture(e.pointerId); } catch { /* synthetic */ } d = startOp(k) ? [e.clientX, e.clientY] : null; });
+    b.addEventListener('pointerdown', e => { e.preventDefault(); closePops(); const same = op && op.phase === 'armed' && b.classList.contains('on'); if (same) return settle(); try { b.setPointerCapture(e.pointerId); } catch { /* synthetic */ } d = startOp(k) ? [e.clientX, e.clientY] : null; });
     b.addEventListener('pointermove', e => {
       if (!d || !op) return; const x = e.clientX, y = e.clientY;
       if (op.def.draw) return; if (op.type === 'loopcut') { if (Math.hypot(x - d[0], y - d[1]) > 40) previewLoop(x, y, e.pointerType === 'touch'); return; }
@@ -1369,7 +1378,7 @@ let opKey = '';
 function syncOp() {
   if (!op && (boney() || doc.mode === 'weight')) return part().panel(); if (!op && doc.mode === 'vcol') return vpaint.panel(); if (!op && doc.mode === 'sculpt') return sculptPanel(); if (!op && doc.mode === 'paint') return paintPanel();
   const p = $('op'); if (!op) { p.hidden = true; opKey = ''; return; }
-  const key = [op.type, mods.snap, snapOn, op.phase === 'done', op.p.radius > 0, undoStack.length].join(); p.hidden = false;
+  const key = [op.type, knife.sig, mods.snap, snapOn, op.phase === 'done', op.p.radius > 0, undoStack.length].join(); p.hidden = false;
   if (key !== opKey || op !== p.op) {
     opKey = key; p.op = op; const mine = op; p.textContent = ''; const t = el('b'); t.textContent = op.def.name; p.append(t);
     if (op.phase !== 'done') { const h = el('p'); h.textContent = op.def.hint || 'Drag anywhere'; p.append(h); }
@@ -1381,10 +1390,13 @@ function syncOp() {
     }
     if (op.type === 'move' && op.phase !== 'done' && /^(object|edit)$/.test(doc.mode)) { const b = btn('tog' + (mods.snap ? ' on' : ''), 'Snap: ' + (mods.snap ? SNAPS[snapOn] : 'off'), () => openMenu([[mods.snap ? 'x' : 'ok', 'Off', () => { mods.snap = false; modBtns.snap.classList.remove('on'); opKey = ''; refresh(); }], ...snapMenu()], b)); p.append(b); }
     if (op.phase !== 'done' && op.def.solve && !op.def.draw) { const b = btn('tog' + (op.slow ? ' on' : ''), 'Slow', () => { mine.slow = !mine.slow; b.classList.toggle('on', mine.slow); b.setAttribute('aria-pressed', !!mine.slow); draw(); }, 'Ten times finer, the same as holding Shift'); p.append(b); }
-    const ends = el('div', 'ends'); p.append(ends); ends.append(btn('ico', icon(/knife|curveDraw/.test(op.type) ? 'ok' : 'x'), () => op.phase === 'done' ? undo() : cancelOp(), op.phase === 'done' ? 'Undo this' : /knife|curveDraw/.test(op.type) ? 'Done' : 'Cancel')); if (op.phase === 'done') ends.append(btn('ico', icon('ok'), () => { op = null; refresh(); }, 'Done'));
+    if (op.type === 'knife') { p.querySelector('p').id = 'kn-hint'; for (const [t, on, go, tip] of [['New cut', knife.chain, () => knife.end(), 'Ends this line of cuts, so the next tap starts a separate one'], ['Undo cut', knife.busy, () => knife.back(), 'Takes back the last point']]) { const b = btn('tog', t, go, tip); b.disabled = !on; p.append(b); } const ends = el('div', 'ends'); p.append(ends); ends.append(btn('ico', icon('x'), cancelOp, 'Cancel, drops the cuts'), btn('ico', icon('ok'), knifeDone, 'Make the cuts')); knifeHint(); return; }
+    const ends = el('div', 'ends'); p.append(ends); ends.append(btn('ico', icon(/curveDraw/.test(op.type) ? 'ok' : 'x'), () => op.phase === 'done' ? undo() : cancelOp(), op.phase === 'done' ? 'Undo this' : /curveDraw/.test(op.type) ? 'Done' : 'Cancel')); if (op.phase === 'done') ends.append(btn('ico', icon('ok'), () => { op = null; refresh(); }, 'Done'));
   }
   for (const b of p.querySelectorAll('[data-a]')) { const on = b.dataset.a === op.p.axis; b.classList.toggle('on', on); } for (const n of p.querySelectorAll('.num')) n.show();
 }
+
+function knifeHint() { const h = $('kn-hint'); if (h && op?.type === 'knife') h.textContent = knife.chain ? 'Tap the next point' + (knife.count ? ', ' + knife.count + (knife.count > 1 ? ' cuts' : ' cut') + ' so far' : '') : knife.count ? knife.count + (knife.count > 1 ? ' cuts' : ' cut') + '. Tap or drag for another' : op.def.hint; }
 
 /* side panel */
 $('side-btn').addEventListener('click', () => layout.toggleDock());
@@ -1444,6 +1456,7 @@ async function saveFrames() {
   try { for (let i = 0; i < n; i++) { seek(t.start + i, true); if (camId !== null) syncCam(); const c = picture(size, shotCfg.square); files.push([`frame_${String(t.start + i).padStart(4, '0')}.png`, new Uint8Array(await (await new Promise(q => c.toBlob(q, 'image/png'))).arrayBuffer())]); if (i % 12 === 11) toast(`${i + 1} of ${n} frames`); await new Promise(q => setTimeout(q)); } } finally { doc = was; refresh(); }
   return saveFile('modler-frames.zip', IO.zip(files), 'Frames saved');
 }
+const knife = makeKnife({ T, get view() { return view; }, get PV() { return PV; }, get free() { return free; }, apply, applyDir, matrixOf, active, proj, rayAt, basis, editSpace, seen, rayMesh, faceOf, preview, toast, draw: () => draw(), through: () => through(), shift: () => mods.shift || shiftDown, angle: () => mods.snap, sync: () => { syncOp(); draw(); }, hint: () => {} });
 const ctx = { shownMesh: o => shownMesh(o),
   toolBtn, c3: () => c3of().slice(), get arranging() { return layout.arranging; }, T, withObj, newObj, freeName, matrixOf, anchor, world: o => freed(o), proj, rayAt, segDist, perPx, basis, view, posed, skinFor, flatOf, reach: (r, pr) => r * ({ z: 1, b: 1 }[SC.press] ? .35 + pr * 1.1 : 1), force, picked: () => pickedObjs(), startOp: (k, x) => startOp(k, x), syncTools: () => syncTools(), euler: eulOf, uneuler: v => new T.Quaternion().setFromEuler(new T.Euler(...v.map(x => x * Math.PI / 180), 'XYZ')).toArray(), get last() { return undoStack.at(-1) || doc; }, auto: (a, b) => autoKey(a, b), get op() { return op; }, get opKey() { return opKey; }, set opKey(v) { opKey = v; }, get look() { return rendered; }, setGizmo: k => { gizmoKind = k; }, commitRaw: (n, l) => commit(n, l, true), quick(next) { doc = next; if (stroke?.weight || stroke?.vpaint) { syncScene(); draw(); } else changed(); }, showBrush: () => { brushAt = { x: free.x + free.w / 2, y: midY(), still: true }; draw(); },
   uvArrange, panel: (k, v) => layout.panel(k, v), showPanel: (k, v) => k === 'uv' ? uved.show(v) : timeline.show(v), space: () => spaces.cur, ownSpace: () => spaces.own(), noteSpace: p => spaces.note(p), modeNames: MODES, setLook, setWires, enter,
@@ -1474,8 +1487,9 @@ const k0 = e => { if (e.key === 'Escape' && layout.arranging) { layout.arrange(f
 addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT') return; if (k0(e)) return; const k = e.key.toLowerCase(), c = e.ctrlKey || e.metaKey, stop = () => e.preventDefault();
   if (padFor) { if (/^[0-9.]$/.test(k)) return stop(), padFor.key(k); if (k === '-') return padFor.key('±'); if (k === 'backspace') return padFor.key('⌫'); if (k === 'enter') return stop(), padFor.key('ok'); if (k === 'escape') return closePad(); }
-  if (k === 'escape') { if (!$('help').hidden) return closeHelp(); closePops(); return settle(); } if (c && k === 'z') { stop(); return e.shiftKey ? redo() : undo(); }
+  if (k === 'escape') { if (!$('help').hidden) return closeHelp(); closePops(); return op?.type === 'knife' ? cancelOp() : settle(); } if (c && k === 'z') { stop(); return e.shiftKey ? redo() : undo(); }
   if (k === 'g' && !c && op?.type === 'move' && op.phase !== 'done' && doc.mode === 'edit') { stop(); cancelOp(); return startOp('slide', { hover: true }); }
+  if (op?.type === 'knife' && !c) { if (k === ' ' || k === 'enter') { if (e.target.tagName === 'BUTTON') e.target.blur(); stop(); return knifeDone(); } if (k === 'e') { stop(); return knife.end(); } if (k === 'c') { stop(); knife.opt.through = !knife.opt.through; opKey = ''; return syncOp(); } if (k === 'm') { stop(); knife.opt.mid = !knife.opt.mid; opKey = ''; return syncOp(); } }
   if (op && op.phase !== 'done') { if (k === 'enter' && e.target.tagName !== 'BUTTON') return finishOp(); if ('xyz'.includes(k) && op.def.axes) return setAxis(k); if (op.type !== 'loopcut' && op.phase === 'drag' && (/^[0-9.-]$/.test(k) || k === 'backspace')) { stop(); return typeNum(k === 'backspace' ? '⌫' : k); } }
   if (e.shiftKey && k === 'z' && !c) { stop(); return wireB.click(); } if (c && e.altKey && k === 'q') { stop(); return views.set(views.k === '4' ? '1' : '4'); } if (c && k === ' ') { stop(); return views.big(); }
   if (parts.key(k, e, c)) return stop();
@@ -1492,7 +1506,7 @@ addEventListener('keydown', e => {
 });
 
 /* ================= start ================= */
-$('gest').innerHTML = [['One finger', 'Orbit. Two fingers pan and zoom'], ['Tap', 'Select. Double-tap an edge for its loop, or a face for everything connected'], ['Pull the yellow handle', 'Extrude the selected face'], ['Views', 'The split button by the wireframe one puts two, three or four views side by side. Each has its own ball, name menu, frame and Only this view. Drag the line between them'], ['Workspaces', 'The tabs on top. Each keeps its own panels, tools and mode. Hold a tab to rename, copy or move it, + makes your own'], ['Tool button', 'Tap it, then drag anywhere. Or slide straight off the button in one move'], ['After a drag', 'Fix the numbers in the bottom panel: drag a field, or tap it to type'], ['Hold a finger still', 'Pie menu. Slide to a tool and let go'], ['Hold Shift', 'Add to the selection. While a tool is dragging, everything goes ten times slower. Slow in the bottom panel does the same without holding'], ['Flatten', 'Scale, pick an axis, then drag to the middle: at 0 the points line up on that axis. S, X, 0 on a keyboard'], ['Crease', 'Edge crease (Shift E) keeps edges sharp under a Subdivision modifier'], ['Two-finger tap', 'Undo. Three fingers redo'], ['Outliner', 'Drag an icon to reorder or file it in a collection. Double-tap a name to rename, hold it for more'], ['Your layout', 'Menu, then Arrange layout. Drag rails, view ball and panels where you want them'], ['Sculpt', 'Drag on the model to sculpt, beside it to orbit. Shift smooths, Invert pushes in'], ['Wireframe', 'The cage button by the view ball: over the surface, on its own, off. Works in every mode'], ['UVs', 'The UV tab has seams, paths and unwrapping beside the UV editor. Path selects the shortest way between two taps'], ['Paint', 'Drag on the model to paint, beside it to orbit. Shift softens. Tap the colour to change it'], ['References', 'Add, then Reference image. It faces the view you are in. Placement is in Surface'], ['Rigging', 'Add, then Skeleton. Fit the joints, tap Bind, then turn bones in Pose. Weights paints what each bone pulls'], ['Weights', 'Always in the mode bar. Without bones it offers a skeleton first. Set gives an exact value, Gradient fades along a drag, Mirror X does both sides, and the lock beside a bone keeps its weights'], ['Vertex paint', 'Colours on the points of the mesh, no UVs needed. More points hold finer colour: Fills, Add points'], ['Animation', 'Set a key, move to another frame, change something, key again. Auto keys every change. Drag diamonds to retime'], ['Modifiers', 'Their own tab in the side panel. Drag an icon to reorder. Select cutters, then the object, then Boolean'], ['Curves', 'Curve on the right rail. Edit moves the points and handles, Draw follows the pen, and pressing harder makes it thicker. Thickness is in the Object tab'], ['Materials', 'The Surface tab has presets, shaders and patterns. Add a second material there, then assign it to faces picked in Edit'], ['Cursor', 'A mouse or hovering pen says what it will do. A small bar under the selection holds the tools that fit it. Hold on any point, edge or face for its own pie'], ['Auto mirror', 'Cuts the object in half and mirrors it live. Pick the axis and side in the bottom panel'], ['3D cursor', 'Cursor in Object mode: place it, turn around it, and choose what Snap catches'], ['Mirror clipping', 'With Clipping on in the Mirror modifier, points stop at the middle and stay there'], ['Rendered view', 'The ball button by the view cube, or Z. Materials are in Surface, sky and sun in Scene'], ['New shapes', 'Set size and segments in the bottom panel right after adding one'], ['Pen', 'Taps select and drags box select, while fingers move the view. Menu, then Pen buttons and settings has lasso, grab and a pen test'], ['Pen button', 'Click it for the pie menu, twice for undo, hold it and drag to orbit. Choose your own shortcuts under Menu, Pen buttons and settings'], ['Hide', 'H hides the selected faces, Shift H the rest, Alt H brings them back. In Sculpt, Hide works with a box or a lasso'], ['Masks', 'In Sculpt, paint with Mask (M) and the brushes leave those parts alone. Mask ops has box, lasso, invert, grow, soften and copying the mask to a new object'], ['Split and separate', 'Y splits the selection off inside the mesh. P makes separate objects from the selection, loose parts or materials'], ['Keyboard', 'G R S E I, Ctrl B, Ctrl R, X Y Z, Tab and 1 2 3 work as in Blender']].map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('');
+$('gest').innerHTML = [['One finger', 'Orbit. Two fingers pan and zoom'], ['Tap', 'Select. Double-tap an edge for its loop, or a face for everything connected'], ['Pull the yellow handle', 'Extrude the selected face'], ['Views', 'The split button by the wireframe one puts two, three or four views side by side. Each has its own ball, name menu, frame and Only this view. Drag the line between them'], ['Workspaces', 'The tabs on top. Each keeps its own panels, tools and mode. Hold a tab to rename, copy or move it, + makes your own'], ['Tool button', 'Tap it, then drag anywhere. Or slide straight off the button in one move'], ['After a drag', 'Fix the numbers in the bottom panel: drag a field, or tap it to type'], ['Hold a finger still', 'Pie menu. Slide to a tool and let go'], ['Hold Shift', 'Add to the selection. While a tool is dragging, everything goes ten times slower. Slow in the bottom panel does the same without holding'], ['Flatten', 'Scale, pick an axis, then drag to the middle: at 0 the points line up on that axis. S, X, 0 on a keyboard'], ['Crease', 'Edge crease (Shift E) keeps edges sharp under a Subdivision modifier'], ['Two-finger tap', 'Undo. Three fingers redo'], ['Outliner', 'Drag an icon to reorder or file it in a collection. Double-tap a name to rename, hold it for more'], ['Your layout', 'Menu, then Arrange layout. Drag rails, view ball and panels where you want them'], ['Sculpt', 'Drag on the model to sculpt, beside it to orbit. Shift smooths, Invert pushes in'], ['Wireframe', 'The cage button by the view ball: over the surface, on its own, off. Works in every mode'], ['UVs', 'The UV tab has seams, paths and unwrapping beside the UV editor. Path selects the shortest way between two taps'], ['Paint', 'Drag on the model to paint, beside it to orbit. Shift softens. Tap the colour to change it'], ['References', 'Add, then Reference image. It faces the view you are in. Placement is in Surface'], ['Rigging', 'Add, then Skeleton. Fit the joints, tap Bind, then turn bones in Pose. Weights paints what each bone pulls'], ['Weights', 'Always in the mode bar. Without bones it offers a skeleton first. Set gives an exact value, Gradient fades along a drag, Mirror X does both sides, and the lock beside a bone keeps its weights'], ['Vertex paint', 'Colours on the points of the mesh, no UVs needed. More points hold finer colour: Fills, Add points'], ['Animation', 'Set a key, move to another frame, change something, key again. Auto keys every change. Drag diamonds to retime'], ['Modifiers', 'Their own tab in the side panel. Drag an icon to reorder. Select cutters, then the object, then Boolean'], ['Curves', 'Curve on the right rail. Edit moves the points and handles, Draw follows the pen, and pressing harder makes it thicker. Thickness is in the Object tab'], ['Materials', 'The Surface tab has presets, shaders and patterns. Add a second material there, then assign it to faces picked in Edit'], ['Cursor', 'A mouse or hovering pen says what it will do. A small bar under the selection holds the tools that fit it. Hold on any point, edge or face for its own pie'], ['Auto mirror', 'Cuts the object in half and mirrors it live. Pick the axis and side in the bottom panel'], ['3D cursor', 'Cursor in Object mode: place it, turn around it, and choose what Snap catches'], ['Mirror clipping', 'With Clipping on in the Mirror modifier, points stop at the middle and stay there'], ['Rendered view', 'The ball button by the view cube, or Z. Materials are in Surface, sky and sun in Scene'], ['New shapes', 'Set size and segments in the bottom panel right after adding one'], ['Pen', 'Taps select and drags box select, while fingers move the view. Menu, then Pen buttons and settings has lasso, grab and a pen test'], ['Pen button', 'Click it for the pie menu, twice for undo, hold it and drag to orbit. Choose your own shortcuts under Menu, Pen buttons and settings'], ['Knife', 'Tap point to point for a connected cut, or drag a line. Tap the last point again, or New cut, to start a separate one. It holds on to points and edges. The tick makes all the cuts, Undo takes back one'], ['Hide', 'H hides the selected faces, Shift H the rest, Alt H brings them back. In Sculpt, Hide works with a box or a lasso'], ['Masks', 'In Sculpt, paint with Mask (M) and the brushes leave those parts alone. Mask ops has box, lasso, invert, grow, soften and copying the mask to a new object'], ['Split and separate', 'Y splits the selection off inside the mesh. P makes separate objects from the selection, loose parts or materials'], ['Keyboard', 'G R S E I, Ctrl B, Ctrl R, X Y Z, Tab and 1 2 3 work as in Blender']].map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('');
 function closeHelp() { $('help').hidden = true; store.set('seen', '1'); }
 $('go').addEventListener('click', closeHelp); $('help').addEventListener('click', e => { if (e.target === $('help')) closeHelp(); });
 function resize() {
