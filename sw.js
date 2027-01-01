@@ -1,6 +1,6 @@
 // Keeps the whole app on the device so it runs with no connection. build.py fills in the two
 // constants. Every version is stored complete or not at all, and files of two versions never mix.
-const VERSION = '8d57249ecc4c';
+const VERSION = '2c48d34f3fad';
 const FILES = [
  "./",
  "anim.js",
@@ -10,6 +10,7 @@ const FILES = [
  "curveui.js",
  "export.js",
  "fast.js",
+ "find.js",
  "fonts/barlow-semi-condensed-extra-500-normal.woff2",
  "fonts/barlow-semi-condensed-extra-600-normal.woff2",
  "fonts/barlow-semi-condensed-latin-500-normal.woff2",
@@ -27,6 +28,8 @@ const FILES = [
  "icons/maskable-512.png",
  "io.js",
  "knife.js",
+ "layers.js",
+ "layerui.js",
  "look.js",
  "manifest.webmanifest",
  "matui.js",
@@ -34,6 +37,7 @@ const FILES = [
  "modifiers.js",
  "modmore.js",
  "modnew.js",
+ "more.js",
  "paint.js",
  "panels.js",
  "parts.js",

@@ -57,12 +57,18 @@ float pat(vec3 p){vec3 q=p*pA.x+1e-3;float f=0.,w=pA.z>0.?(pF(q+vec3(3.7,1.3,8.1
 const BUMP = `{float hk=pB.x*.12/pA.x;vec3 sX=dFdx(-vViewPosition),sY=dFdy(-vViewPosition),R1=cross(sY,normal),R2=cross(normal,sX);float dt=dot(sX,R1);vec3 gr=sign(dt)*((pat(vPat+dFdx(vPat))-patV)*hk*R1+(pat(vPat+dFdy(vPat))-patV)*hk*R2);normal=normalize(abs(dt)*normal-gr*faceDirection);}`;
 const TOON = `{vec3 bc=max(diffuseColor.rgb,vec3(.002));vec3 W=vec3(.2126,.7152,.0722);float l=1.-exp(-dot(totalDiffuse,W)/max(dot(bc,W),.002)*1.35),q=l*tS.x,fw=max(fwidth(q),.0005);float z=(floor(q)+smoothstep(1.-min(fw*1.5,.9),1.,fract(q)))/tS.x;outgoingLight=bc*mix(.1,1.2,z)+totalEmissiveRadiance;float sp=dot(totalSpecular,W);outgoingLight+=smoothstep(.55,.55+max(fwidth(sp),.01),sp)*(1.-roughnessFactor)*.8;}`;
 // Adds the pattern to any material, and toon, flat and rim light to the physical one.
-export function dress(mat, q, T, physical) {
-  const e = { ...PAT, ...q?.pat }, sh = physical ? q?.shader || 'pbr' : 'pbr', rim = physical ? q?.rim || 0 : 0, k = KIND.indexOf(e.k), key = [k, sh, rim > 0, k > 0 && e.b !== 0, k > 0 && e.r !== 0].join(), U = mat.userData.U ||= { pc2: { value: new T.Color() }, pA: { value: new T.Vector4() }, pB: { value: new T.Vector4() }, tS: { value: new T.Vector4() }, tR: { value: new T.Color() } };
+// Bumps with a true height, so that they look the same from near and far. Three.js flattens them as you come closer.
+const DEEP = `#ifdef USE_BUMPMAP
+uniform sampler2D bumpMap;uniform float bumpScale;
+vec2 dHdxy_fwd(){vec2 a=dFdx(vBumpMapUv),b=dFdy(vBumpMapUv),s=max(1./vec2(textureSize(bumpMap,0)),max(abs(a),abs(b))*.75);float u=(texture2D(bumpMap,vBumpMapUv+vec2(s.x,0.)).x-texture2D(bumpMap,vBumpMapUv-vec2(s.x,0.)).x)/(2.*s.x),v=(texture2D(bumpMap,vBumpMapUv+vec2(0.,s.y)).x-texture2D(bumpMap,vBumpMapUv-vec2(0.,s.y)).x)/(2.*s.y);return bumpScale*vec2(u*a.x+v*a.y,u*b.x+v*b.y);}
+vec3 perturbNormalArb(vec3 p,vec3 n,vec2 h,float f){vec3 X=dFdx(p),Y=dFdy(p),A=cross(Y,n),B=cross(n,X);float d=dot(X,A)*f;vec3 g=sign(d)*(h.x*A+h.y*B);return normalize(abs(d)*n-g);}
+#endif`;
+export function dress(mat, q, T, physical, deep) {
+  const e = { ...PAT, ...q?.pat }, sh = physical ? q?.shader || 'pbr' : 'pbr', rim = physical ? q?.rim || 0 : 0, k = KIND.indexOf(e.k), key = [k, sh, rim > 0, k > 0 && e.b !== 0, k > 0 && e.r !== 0, ...(deep ? [1] : [])].join(), U = mat.userData.U ||= { pc2: { value: new T.Color() }, pA: { value: new T.Vector4() }, pB: { value: new T.Vector4() }, tS: { value: new T.Vector4() }, tR: { value: new T.Color() } };
   U.pc2.value.set(e.c); U.pA.value.set(e.s, Math.round(e.d), e.w, e.x); U.pB.value.set(e.b, e.r, q?.glow || 0, 0); U.tS.value.set(q?.steps ?? 3, rim, 0, 0); U.tR.value.set(q?.rimc || '#ffffff');
   if (mat.userData.key === key) return; const plain = mat.userData.key === undefined && key === '0,pbr,false,false,false'; mat.userData.key = key; if (plain) return; mat.needsUpdate = true; mat.customProgramCacheKey = () => 'modler' + key;
   mat.onBeforeCompile = s => {
-    Object.assign(s.uniforms, U); let f = s.fragmentShader, extra = sh === 'toon' || rim > 0 ? 'uniform vec4 tS;uniform vec3 tR;\n' : '';
+    Object.assign(s.uniforms, U); let f = s.fragmentShader; if (deep) f = f.replace('#include <bumpmap_pars_fragment>', DEEP); let extra = sh === 'toon' || rim > 0 ? 'uniform vec4 tS;uniform vec3 tR;\n' : '';
     if (k > 0) {
       s.vertexShader = 'varying vec3 vPat;varying vec3 vPatN;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvPat=position;vPatN=normal;'); extra += `#define PKIND ${k}\n` + GLSL;
       f = f.replace('#include <color_fragment>', '#include <color_fragment>\nfloat patV=pat(vPat);diffuseColor.rgb=mix(diffuseColor.rgb,pc2,patV);'); if (physical) f = f.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance=mix(totalEmissiveRadiance,pc2*pB.z,patV);');

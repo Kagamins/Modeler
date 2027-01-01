@@ -87,6 +87,7 @@ body.split #nav,body.split #view button:nth-child(-n+2){display:none}
 #dock-split{height:18px;flex:none;cursor:ns-resize;touch-action:none;display:grid;place-items:center;border-top:1px solid var(--line)}
 #dock-split::after{content:"";width:52px;height:4px;border-radius:3px;background:#77787c}
 #dock .hot::after{background:var(--pull)}
+#sheet.high{place-items:start center;touch-action:auto}#sheet.high>div{margin:0 auto;padding:12px;width:min(560px,100%);max-height:min(620px,calc(100dvh - 24px));display:flex;flex-direction:column}.finder .bar{display:flex;gap:8px;margin-bottom:8px}.finder .ic{width:46px;height:46px;flex:none;display:grid;place-items:center;border-radius:10px;color:var(--dim)}.finder .ic.on{color:var(--sel);background:none}.finder .ic.on svg{fill:currentColor}.hits{overflow-y:auto;touch-action:pan-y;min-height:0}.hits b{display:block;padding:10px 8px 4px;color:var(--dim);font-weight:500}.hits p{padding:6px 8px;color:var(--dim)}.hit{display:flex;align-items:center;border-radius:10px}.hit.on{background:var(--key)}.hit>button:first-child{flex:1;min-width:0;display:flex;align-items:center;gap:12px;min-height:46px;padding:0 8px;text-align:left}.hit span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.hit small{margin-left:auto;color:var(--dim);font-size:13px;white-space:nowrap}
 #find{margin:0 12px 8px;width:auto!important;flex:none}
 #tree{flex:1;overflow-y:auto;padding:0 6px 24px;touch-action:pan-y;overscroll-behavior:contain}
 .tr{display:flex;align-items:center;height:44px;border-radius:9px;position:relative}
@@ -102,7 +103,7 @@ body.split #nav,body.split #view button:nth-child(-n+2){display:none}
 .none{color:var(--dim);padding:4px 10px;margin:0}
 .ghost{position:fixed;left:0;top:0;z-index:20;background:var(--ink);color:#17181a;border-radius:9px;padding:9px 14px;pointer-events:none;font-weight:600}
 #props{flex:1;overflow-y:auto;padding:0 12px 24px;touch-action:pan-y;overscroll-behavior:contain}
-#pr-head{padding:0 4px 0 8px!important;cursor:default!important}#tabs{flex:1;display:flex}#dock #tabs button{width:auto;flex:1 1 auto;height:46px;color:var(--dim);border-radius:0;display:block;font-size:14.5px;padding:0 2px}#dock #tabs .cur{color:var(--ink);font-weight:600;box-shadow:inset 0 -3px 0 var(--sel)}#propsec.shut #tabs{display:flex!important}
+#pr-head{padding:0 4px 0 8px!important;cursor:default!important}#tabs{flex:1;display:flex}#dock #tabs button{width:auto;flex:1 1 auto;height:46px;color:var(--dim);border-radius:0;display:block;font-size:13.5px;letter-spacing:-.1px;padding:0 1px}#dock #pr-fold{width:30px}#dock #tabs .cur{color:var(--ink);font-weight:600;box-shadow:inset 0 -3px 0 var(--sel)}#propsec.shut #tabs{display:flex!important}
 #propsec>#props{padding-top:10px}
 .mod{background:#232428;border-radius:12px;margin-top:8px;position:relative}.mod.off .nm span,.mod.off .grip{opacity:.45}.mod.lift{box-shadow:0 8px 24px #000a}
 .mod.above::before,.mod.below::before{content:"";position:absolute;left:8px;right:8px;height:3px;border-radius:2px;background:var(--pull);top:-6px}.mod.below::before{top:auto;bottom:-6px}
@@ -113,6 +114,12 @@ body.split #nav,body.split #view button:nth-child(-n+2){display:none}
 .own{width:40px;height:40px;border-radius:50%;border:2px solid #0000;overflow:hidden;background:conic-gradient(#e55,#dd5,#5c5,#5cc,#55d,#c5c,#e55);position:relative}.own input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
 #menu b{display:block;padding:8px 10px 4px;color:var(--dim);font-weight:500}#menu.two{display:grid;grid-template-columns:1fr 1fr;min-width:360px}#menu.two[hidden]{display:none}#menu.two b,#menu.two hr{grid-column:1/-1}
 #props h2{margin:18px 0 8px;font-size:16px}
+#props canvas{position:static;touch-action:inherit;flex:none}.lay.cur{background:#2b2d33;box-shadow:inset 3px 0 0 var(--sel)}.lay.into{box-shadow:inset 0 0 0 2px var(--pull)}.lay .mh{height:50px}.lay .grip{width:50px;height:50px}.lay canvas,.mk canvas{width:36px;height:36px;border-radius:6px;display:block}.lay .gi{display:grid;place-items:center;width:36px;height:36px}.lay .mh .nm{min-width:0}.lay .nm span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.lay .nm small{color:var(--dim);font-weight:400;font-size:13px}.lay .mh input{height:38px}
+.mt{width:40px;height:44px;display:grid;place-items:center;flex:none}.mt canvas{width:30px!important;height:30px!important;border:2px solid #0000}#props .mt.on{background:none}.mt.on canvas{border-color:var(--sel)}.lay .mh .ic{width:36px}
+.lbody{padding-bottom:4px}.lbody>.wide{width:calc(100% - 20px);margin:0 10px 10px!important}.lbody>.lab{margin:0 10px 10px}.fields.bare{padding:0}.lab{display:flex;align-items:center;gap:8px;min-width:0}.lab .ink{height:40px;width:44px}.lab span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chips.four{margin:0 10px 8px}.chips.four button,.chips.views button{flex:1;min-width:0;padding:0 3px;font-size:14px}.chips.views{margin-top:8px}
+.fxc{margin:0 10px 8px;background:#1b1c1f;border-radius:10px;padding-top:2px}.fxc.off .fields,.fxc.off span{opacity:.5}.fxc .fields{padding:2px 8px 8px}.fxc.cur{box-shadow:inset 0 0 0 2px var(--sel)}.fxh{display:flex;align-items:center;height:42px;padding-left:10px}.fxh>span{flex:1;font-weight:600}.fxh .nm{flex:1;min-width:0;display:flex;gap:8px;align-items:center;height:42px;text-align:left}.fxh .nm canvas{width:30px;height:30px}.fxh .nm span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}.fxh .ic{width:36px;height:42px;display:grid;place-items:center;flex:none}.fxh .ic svg{width:19px;height:19px}.fxh .lit{color:var(--sel)}
+.lbody .tog{display:flex;align-items:center;justify-content:center;gap:6px;min-width:0;padding:0 6px}.lbody .tog svg{width:18px;height:18px;flex:none}.tips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}.tips button{width:52px;height:52px;border-radius:10px;background:var(--key);display:grid;place-items:center;border:2px solid #0000}#props .tips .on{border-color:var(--sel);background:var(--key)!important}.tips canvas{width:40px;height:40px}
 .row{display:flex;gap:6px;margin-bottom:6px;align-items:center}.row>*{flex:1}
 .row>label{flex:0 0 74px;color:var(--dim)}.row.cap{margin:6px 0 4px}
 #props .num,#sheet .num{min-width:0;padding:0 9px}.row .chips button{flex:1;min-width:0;padding:0 4px}
@@ -169,6 +176,7 @@ input[type=text],input[type=search]{width:100%;height:44px;border-radius:10px;bo
  #stats{font-size:13px}#top{gap:6px}#top button.seg{padding:0 10px}#smode button.seg{padding:0 6px}
 }
 @media(max-width:439px){
+ #seek{display:none!important}
  #top button.seg{padding:0 7px}#top{gap:4px}#smode{position:absolute;left:0;top:calc(100% + 6px)}#smode button.seg{padding:0 12px}body:has(#smode:not([hidden])) #stats{margin-top:50px}
 }
 @media(max-width:759px){
@@ -184,6 +192,7 @@ input[type=text],input[type=search]{width:100%;height:44px;border-radius:10px;bo
 <nav id="spaces" aria-label="Workspaces"></nav>
 <header id="top">
   <button id="file" aria-label="Menu"></button>
+  <button id="seek" aria-label="Find a tool"></button>
   <div id="mode"><button class="seg" data-m="object">Object</button><button class="seg" data-m="edit">Edit</button><button class="seg" data-m="sculpt">Sculpt</button><button class="seg" data-m="paint">Paint</button><button class="seg" data-m="vcol">Vertex paint</button><button class="seg" data-m="bones">Bones</button><button class="seg" data-m="pose">Pose</button><button class="seg" data-m="weight">Weights</button></div>
   <div id="smode"></div>
 </header>
@@ -198,7 +207,7 @@ input[type=text],input[type=search]{width:100%;height:44px;border-radius:10px;bo
   <div id="dock-edge" role="separator" aria-label="Resize the side panel"></div>
   <section id="outliner"><header id="ol-head"><h2>Outliner</h2><button id="ol-find" aria-label="Search objects"></button><button id="ol-add" aria-label="New collection"></button><button id="dock-x" aria-label="Close the side panel"></button></header><input type="search" id="find" placeholder="Search objects" aria-label="Search objects" hidden><div id="tree"></div></section>
   <div id="dock-split" role="separator" aria-label="Resize the outliner"></div>
-  <section id="propsec"><header id="pr-head"><div id="tabs" role="tablist"><button role="tab" data-t="object">Object</button><button role="tab" data-t="mods">Modifiers</button><button role="tab" data-t="surface">Surface</button><button role="tab" data-t="scene">Scene</button></div><button id="pr-fold" aria-label="Fold properties"></button></header><div id="props"></div></section>
+  <section id="propsec"><header id="pr-head"><div id="tabs" role="tablist"><button role="tab" data-t="object">Object</button><button role="tab" data-t="mods">Modifiers</button><button role="tab" data-t="surface">Surface</button><button role="tab" data-t="layers">Layers</button><button role="tab" data-t="scene">Scene</button></div><button id="pr-fold" aria-label="Fold properties"></button></header><div id="props"></div></section>
 </aside>
 <div class="float" id="arrange" hidden></div>
 <div id="pie" hidden></div>

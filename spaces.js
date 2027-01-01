@@ -6,7 +6,7 @@ const S = {
   model: { name: 'Modeling', icon: 'edit', mode: 'edit', set: { tab: 'mods', views: twoViews() } },
   sculpt: { name: 'Sculpting', icon: 'sculpt', mode: 'sculpt', set: { prop: false } },
   uv: { name: 'UV', icon: 'uv', mode: 'edit', sel: 'e', set: { tab: 'surface', uv: true, on: { edit: ['move', 'seam', 'unseam', 'path', 'unwrap', 'uvArrange', 'uvPack', 'uv', 'edges', 'faces'] } } },
-  paint: { name: 'Painting', icon: 'paint', mode: 'paint', set: { tab: 'surface', uv: true, uvw: .38 } },
+  paint: { name: 'Painting', icon: 'paint', mode: 'paint', set: { tab: 'layers', out: false, uv: true, uvw: .3 } },
   vcol: { name: 'Vertex paint', icon: 'vcol', mode: 'vcol', extra: true, set: { tab: 'surface' } },
   weight: { name: 'Weights', icon: 'weight', mode: 'weight', extra: true, set: { tab: 'object' } },
   rig: { name: 'Rigging', icon: 'bones', mode: 'bones', set: { tab: 'object' } },
@@ -21,6 +21,7 @@ export function makeSpaces(c, layout) {
   const save = () => c.store.set('spaces', JSON.stringify({ v: 1, n, cur: cur.id, list }));
   try { const s = JSON.parse(c.store.get('spaces')); if (s?.v === 1 && Array.isArray(s.list) && s.list.length && s.list.every(q => q.L?.rails && typeof q.name === 'string')) { list = s.list; n = s.n; cur = list.find(q => q.id === s.cur) || list[0]; } } catch { /* first visit */ }
   for (const s of list) if (s.k === 'model' && !s.L.views) s.L.views = twoViews(); // came with two views later
+  if (!c.store.get('layers13')) { c.store.set('layers13', '1'); for (const s of list) if (s.k === 'paint' && s.L.tab === 'surface') { s.L.tab = 'layers'; s.L.out = false; } } // came with layers later
   if (!cur) { list = Object.keys(S).filter(k => !S[k].extra).map(k => make(k, base)); cur = list.find(s => s.k === { edit: 'model', sculpt: 'sculpt', paint: 'paint' }[c.mode]) || list[0]; }
   function go(s, quiet) {
     if (layout.arranging) layout.arrange(false); c.settle(); c.closePops(); if (cur && cur !== s && cur.L) cur.L.views = c.viewState(); cur = s; layout.load(clone(s.L)); $('toast').classList.remove('show'); if (!quiet) { c.setLook(!!s.look); c.setWires(s.wires || 0); if (s.mode !== 'keep') c.enter(s.mode, S[s.k]?.sel, s.k === 'anim'); } save(); draw(); bar.querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
